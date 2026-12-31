@@ -149,6 +149,13 @@ const click = (window, el) => {
   el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
 };
 
+/** A key pressed while some other element has focus — what a browser sends. */
+const pressOn = (window, node, key, opts = {}) => {
+  node.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }),
+  );
+};
+
 const press = (window, key, opts = {}) => {
   const capture = window.document.querySelector('#capture');
   capture.dispatchEvent(
@@ -175,11 +182,12 @@ test('the settings dialog opens and the sound picker is populated', async () => 
   click(window, doc.querySelector('#open-settings'));
   assert.equal(dialog.open, true, 'settings opens');
 
-  const select = doc.querySelector('#set-pack');
-  assert.ok(select.options.length >= 5, `picker has ${select.options.length} packs`);
+  const host = doc.querySelector('#set-pack');
+  const rows = host.querySelectorAll('.picker-opt');
+  assert.ok(rows.length >= 5, `picker has ${rows.length} packs`);
 
-  select.value = 'membrane';
-  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  click(window, host.querySelector('.picker-btn'));
+  click(window, host.querySelector('.picker-opt[data-value="membrane"]'));
   assert.equal(JSON.parse(store.get('at.settings.v1')).soundPack, 'membrane');
 
   // the audition button must not throw, even with sound switched off
@@ -198,17 +206,71 @@ test('the stats dialog opens and fills itself in', async () => {
 test('the theme picker changes the theme from both places', async () => {
   const { window, doc } = await boot();
   const footer = doc.querySelector('#theme-select');
-  const dialog = doc.querySelector('#theme-select-2');
+  const inDialog = doc.querySelector('#theme-select-2');
 
-  footer.value = 'ocean';
-  footer.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const pick = (host, value) => {
+    click(window, host.querySelector('.picker-btn'));
+    click(window, host.querySelector(`.picker-opt[data-value="${value}"]`));
+  };
+  const shown = (host) => host.querySelector('.picker-opt[aria-selected="true"]').dataset.value;
+
+  pick(footer, 'ocean');
   assert.equal(doc.documentElement.dataset.theme, 'ocean');
-  assert.equal(dialog.value, 'ocean', 'the other picker follows');
+  assert.equal(shown(inDialog), 'ocean', 'the other picker follows');
 
-  dialog.value = 'paper';
-  dialog.dispatchEvent(new window.Event('change', { bubbles: true }));
+  pick(inDialog, 'paper');
   assert.equal(doc.documentElement.dataset.theme, 'paper');
-  assert.equal(footer.value, 'paper');
+  assert.equal(shown(footer), 'paper');
+});
+
+test('changing the theme in the footer never breaks typing', async () => {
+  const { window, doc } = await boot();
+
+  const footer = doc.querySelector('#theme-select');
+  click(window, footer.querySelector('.picker-btn'));
+  click(window, footer.querySelector('.picker-opt[data-value="ocean"]'));
+
+  assert.equal(doc.documentElement.dataset.theme, 'ocean');
+  assert.equal(
+    doc.activeElement,
+    doc.querySelector('#capture'),
+    'the keyboard goes straight back to the typing field',
+  );
+
+  // and no shortcut has been hijacked on the way out
+  const before = doc.querySelector('#words').textContent;
+  press(window, 'Tab');
+  assert.notEqual(doc.querySelector('#words').textContent, before, 'Tab still restarts the test');
+});
+
+test('a dropdown that keeps focus does not turn Tab into a restart', async () => {
+  const { window, doc } = await boot();
+
+  const footer = doc.querySelector('#theme-select');
+  const btn = footer.querySelector('.picker-btn');
+  btn.focus();
+  const before = doc.querySelector('#words').textContent;
+
+  pressOn(window, btn, 'Tab');
+  assert.equal(doc.querySelector('#words').textContent, before, 'Tab moved focus, it did not restart');
+});
+
+test('an open dropdown consumes its own arrow keys and escape', async () => {
+  const { window, doc } = await boot();
+
+  const footer = doc.querySelector('#theme-select');
+  click(window, footer.querySelector('.picker-btn'));
+  const panel = footer.querySelector('.picker-panel');
+  assert.equal(panel.hidden, false, 'open');
+
+  const focused = doc.activeElement;
+  assert.ok(panel.contains(focused), 'the menu took focus');
+
+  pressOn(window, focused, 'ArrowDown');
+  const before = doc.querySelector('#words').textContent;
+  pressOn(window, doc.activeElement, 'Tab');
+  assert.equal(panel.hidden, true, 'tab closes the menu');
+  assert.equal(doc.querySelector('#words').textContent, before, 'and does not restart the test');
 });
 
 test('every option in the config bar responds', async () => {

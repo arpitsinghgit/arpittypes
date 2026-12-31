@@ -14,6 +14,8 @@ import {
   CORPUS,
 } from './lib/core.js';
 
+import { createPicker } from './lib/picker.js';
+
 import {
   loadSettings,
   saveSettings,
@@ -300,20 +302,36 @@ function setupServiceWorker() {
     .catch(() => {}); // blocked or offline; the app still works
 }
 
+/** The dropdowns we draw ourselves, built once in boot(). */
+const pickers = { theme: [], pack: null };
+
+const THEMES = [
+  { value: 'neon', label: 'Neon Synth', note: 'cyan on deep violet' },
+  { value: 'hacker', label: 'Terminal Hacker', note: 'green on black' },
+  { value: 'sunset', label: 'Cyber Sunset', note: 'amber on plum' },
+  { value: 'dracula', label: 'Dracula', note: 'lilac on charcoal' },
+  { value: 'ocean', label: 'Deep Ocean', note: 'aqua on midnight' },
+  { value: 'paper', label: 'Paper', note: 'blue ink on warm white' },
+];
+
+/** Point every theme dropdown at the same value without re-firing changes. */
+function syncThemePickers(name) {
+  for (const picker of pickers.theme) picker.setValue(name);
+}
+
 /** Keep the settings hint honest about what is currently audible. */
 function updatePackHint() {
   if (!el.packHint) return;
   const pack = SOUND_PACKS.find((p) => p.id === sfx.packId) ?? SOUND_PACKS[0];
   el.packHint.textContent = `${pack.label} — ${pack.hint}${settings.sound ? '' : ' · sound is off'}`;
-  if (el.packSelect) el.packSelect.value = sfx.packId;
+  if (pickers.pack) pickers.pack.setValue(sfx.packId);
 }
 
 function applyTheme(name) {
   document.documentElement.dataset.theme = name;
   settings.theme = name;
   saveSettings(settings);
-  if (el.themeSelect) el.themeSelect.value = name;
-  if (el.themeSelect2) el.themeSelect2.value = name;
+  syncThemePickers(name);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.content = getComputedStyle(document.body).getPropertyValue('--bg-1').trim() || '#0f0c29';
@@ -1062,7 +1080,7 @@ function wire() {
   });
   window.addEventListener('hashchange', () => showView(currentView(), { push: false }));
   on(el.viewTest, 'mousedown', (e) => {
-    if (e.target.closest('button, select')) return;
+    if (e.target.closest('button, select, a, .picker')) return;
     setTimeout(() => el.capture.focus({ preventScroll: true }), 0);
   });
   on($('#focus-overlay'), 'click', () => el.capture.focus({ preventScroll: true }));
@@ -1071,6 +1089,12 @@ function wire() {
     if (document.querySelector('dialog[open]')) return;
     // The capture handler already dealt with this one (this event is bubbling).
     if (e.defaultPrevented) return;
+    // An open dropdown is navigating itself; leave its keys alone.
+    const openMenu = document.querySelector('.picker[data-open="true"]');
+    if (openMenu && e.target && typeof openMenu.contains === 'function' && openMenu.contains(e.target)) return;
+    // A closed dropdown that still has focus must not turn Tab into "restart".
+    const inPicker = e.target && typeof e.target.closest === 'function' && e.target.closest('.picker');
+    if (inPicker && e.key === 'Tab') return;
 
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -1176,29 +1200,40 @@ function wire() {
     el.liveAcc.hidden = !settings.liveWpm || !state.isActive;
   });
 
+  // Themes: the same list in the footer and in settings, both drawn by us, so a
+  // native white popup can never punch through the dark UI again.
+  for (const host of [el.themeSelect, el.themeSelect2]) {
+    if (!host) continue;
+    pickers.theme.push(
+      createPicker(host, {
+        items: THEMES,
+        value: settings.theme,
+        label: 'Theme',
+        onChange: (value) => {
+          applyTheme(value);
+          // picking in the footer means you are on the typing page: hand the
+          // keyboard back so the next keystroke types instead of navigating
+          if (!host.closest('dialog')) el.capture?.focus({ preventScroll: true });
+        },
+      }),
+    );
+  }
+
   // sound packs: built from the engine's own list, so they cannot drift apart
   if (el.packSelect) {
-    el.packSelect.innerHTML = '';
-    for (const pack of SOUND_PACKS) {
-      const opt = document.createElement('option');
-      opt.value = pack.id;
-      opt.textContent = `${pack.label} — ${pack.hint}`;
-      el.packSelect.appendChild(opt);
-    }
-    el.packSelect.value = sfx.packId;
-    on(el.packSelect, 'change', () => {
-      settings.soundPack = sfx.setPack(el.packSelect.value);
-      saveSettings(settings);
-      updatePackHint();
-      sfx.preview();
+    pickers.pack = createPicker(el.packSelect, {
+      items: SOUND_PACKS.map((pack) => ({ value: pack.id, label: pack.label, note: pack.hint })),
+      value: sfx.packId,
+      label: 'Keystroke sound pack',
+      onChange: (value) => {
+        settings.soundPack = sfx.setPack(value);
+        saveSettings(settings);
+        updatePackHint();
+        sfx.preview();
+      },
     });
   }
   on(el.packPreview, 'click', () => sfx.preview());
-
-  // theme
-  const onTheme = (e) => applyTheme(e.target.value);
-  on(el.themeSelect, 'change', onTheme);
-  on(el.themeSelect2, 'change', onTheme);
 
   // dialogs
   on($('#open-stats'), 'click', () => {

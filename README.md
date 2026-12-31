@@ -40,7 +40,12 @@ loads the files as-is.
   linear, Membrane — picked in Settings, auditioned with a *listen* button
 - Generated with the Web Audio API: no audio files, nothing downloaded, works
   offline, and every press is slightly different so it never sounds robotic
-- Space and enter get the heavier, lower version of the same switch
+- Each press is four layers, which is what makes it read as a keyboard: a
+  sub-5 ms noise transient (the tick), a ring at the switch's own pitch, a
+  120-260 Hz thock from the plate, and the quieter, darker return stroke when
+  the key comes back up ~50 ms later — then a short synthesised room over the top
+- Space and enter get the heavier, lower version of the same switch; the
+  typewriter adds its bell on enter and the carriage slide on space
 
 **No stale builds**
 - The service worker sends HTML and JS to the network first and only falls back
@@ -76,10 +81,12 @@ app.js                the engine: test lifecycle, input, results, dashboard
 lib/core.js           pure logic — corpus, word generation, stats, ghost, drills
 lib/storage.js        localStorage: history, settings, per-key stats
 lib/chart.js          canvas charts fed by theme colours
-lib/audio.js          synthesised keystroke sounds
+lib/audio.js          synthesised keystroke sounds (four layered voices)
+lib/picker.js         the dropdown we draw ourselves, since a native select
+                      opens a white OS menu over the dark UI
 lib/share.js          result-card renderer
 sw.js                 offline cache
-tests/                32 tests (pure logic + a full jsdom smoke run)
+tests/                125 tests (logic, audio shape, the dropdown, and full jsdom runs)
 scripts/make-assets.sh regenerates icons and the OG card
 ```
 

@@ -13,7 +13,7 @@
  */
 (function () {
   var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
-  var BUILD = '2026-12-31T16:04Z';
+  var BUILD = '2026-12-31T16:25Z';
   var BUILD_KEY = 'at.build';
   var RELOAD_KEY = 'at.reloaded.' + BUILD;
 
@@ -109,7 +109,7 @@
   --good: #4ade80;
   --surface: rgba(255, 255, 255, 0.025);
   --font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --max: 780px;
+  --max: 1080px;
 }
 
 [data-theme="hacker"] {
@@ -281,6 +281,7 @@ kbd {
 .wordmark {
   margin: 0 0 2.1rem;
   align-self: center;
+  /* the whole word is a link home, so a click reloads like it does everywhere */
   font-size: clamp(1.5rem, 1.1rem + 1.9vw, 2.3rem);
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -303,6 +304,14 @@ kbd {
   color: transparent;
   animation: wordflow 11s linear infinite;
 }
+.wordmark a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-block;
+  transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.18s ease;
+}
+.wordmark a:hover { transform: translateY(-1px) scale(1.012); opacity: 0.92; }
+.wordmark a:active { transform: translateY(0) scale(0.995); }
 
 @keyframes wordflow {
   from { background-position: 0% 50%; }
@@ -427,8 +436,8 @@ kbd {
   flex-wrap: wrap;
   align-content: flex-start;
   /* generous word spacing: the line should read like prose, not a grid */
-  gap: 0 0.95em;
-  font-size: clamp(1.3rem, 1rem + 1.15vw, 1.8rem);
+  gap: 0 1.05em;
+  font-size: clamp(1.35rem, 1rem + 1.35vw, 1.95rem);
   line-height: 2.15;
   height: 6.45em;       /* exactly three rows — the active row sits in the middle */
   overflow: hidden;     /* fallback for browsers without overflow: clip */
@@ -654,25 +663,143 @@ tr.fresh td { color: var(--fg); }
 .empty { color: var(--dim); font-size: 0.76rem; padding: 0.6rem 0; }
 
 /* -------------------------------------------------------------------- help */
-.help-list { display: grid; gap: 1.4rem; margin-top: 1.4rem; }
+/* ------------------------------------------------------------------- help */
+.help-lead {
+  margin: 0.85rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.7;
+  color: var(--dim);
+}
+.help-lead b { color: var(--fg); font-weight: 700; }
+
+.help-list { display: grid; gap: 0.7rem; margin-top: 1.15rem; }
+
+/* one card per idea, each one arriving a beat after the last */
+.help-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.1rem 1fr;
+  gap: 0.9rem;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fg) 4%, transparent), transparent 70%);
+  animation: helpIn 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+.help-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.85rem;
+  bottom: 0.85rem;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.3);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.help-item:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  transform: translateY(-2px);
+}
+.help-item:hover::before { opacity: 1; transform: scaleY(1); }
+
+@keyframes helpIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.help-ico {
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.help-ico svg { width: 18px; height: 18px; display: block; }
 
 .help-item h3 {
   margin: 0;
-  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
   font-weight: 700;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
+  color: var(--fg);
+}
+.help-tag {
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  text-transform: none;
 }
 
 .help-item p {
-  margin: 0.5rem 0 0;
-  font-size: 0.86rem;
+  margin: 0.45rem 0 0;
+  font-size: 0.82rem;
   line-height: 1.75;
   color: var(--dim);
 }
 
 .help-item b { color: var(--fg); font-weight: 700; }
+
+/* small live pictures, so a section is not just a paragraph */
+.help-demo { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.65rem; }
+
+.ghost-demo {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  max-width: 20rem;
+  border-radius: 3px;
+  background: var(--line);
+}
+.ghost-demo .you { position: absolute; inset: 0 auto 0 0; width: 58%; border-radius: 3px; background: var(--accent); opacity: 0.8; }
+.ghost-demo .chaser {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--fg);
+  box-shadow: 0 0 10px var(--accent);
+  animation: ghostRace 2.4s ease-in-out infinite alternate;
+}
+@keyframes ghostRace { from { left: 40%; } to { left: 72%; } }
+
+.chips { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+.chip {
+  font-size: 0.68rem;
+  padding: 0.18rem 0.45rem;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--dim);
+}
+.chip.hot { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
+.chip.on { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.chip em { font-style: normal; color: var(--accent); }
+
+.swatches { display: flex; gap: 0.4rem; align-items: center; }
+.swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
 
 /* ----------------------------------------------------------------- dialogs */
 dialog {
@@ -732,6 +859,9 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 
 .row-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
 
+.foot-theme { display: flex; align-items: center; gap: 0.55rem; }
+.foot-theme .picker-btn { min-width: 9.5rem; }
+
 .settings-row {
   display: flex;
   align-items: center;
@@ -745,14 +875,88 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 .settings-row:last-of-type { border-bottom: 0; }
 .settings-row .hint { font-size: 0.68rem; color: var(--dim); margin-top: 0.2rem; }
 
-select {
+/* --------------------------------------------------------------- picker */
+/* A native select opens a list painted by the OS — a white menu with a system
+   highlight punched through the dark UI. This is the same control, drawn by us. */
+.picker { position: relative; display: inline-block; }
+
+.picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 11.5rem;
+  max-width: 22rem;
+  padding: 0.42rem 0.6rem 0.42rem 0.7rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.35rem 0.55rem;
+  border-radius: 9px;
   font-size: 0.76rem;
+  line-height: 1.25;
+  text-align: left;
   cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
+.picker-btn:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); }
+.picker[data-open="true"] .picker-btn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.picker-value { display: flex; flex-direction: column; gap: 0.06rem; min-width: 0; flex: 1; }
+.picker-title { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-note { color: var(--dim); font-size: 0.66rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-chev { color: var(--dim); display: grid; place-items: center; flex: none; }
+.picker-chev svg { width: 10px; height: 6px; display: block; }
+.picker[data-open="true"] .picker-chev { color: var(--accent); transform: rotate(180deg); }
+.picker-chev { transition: transform 0.18s ease, color 0.18s ease; }
+
+.picker-panel {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(22rem, 74vw);
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  background: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  border-radius: 11px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+  animation: pickerIn 0.13s ease both;
+}
+.picker-panel[hidden] { display: none; }
+.picker-panel[data-side="down"] { top: calc(100% + 6px); }
+.picker-panel[data-side="up"] { bottom: calc(100% + 6px); }
+
+@keyframes pickerIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.picker-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.42rem 0.5rem;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.picker-opt:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg); }
+.picker-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.picker-opt[aria-selected="true"] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.picker-tick { width: 12px; flex: none; margin-top: 0.2rem; color: var(--accent); opacity: 0; }
+.picker-tick svg { width: 12px; height: 10px; display: block; }
+.picker-opt[aria-selected="true"] .picker-tick { opacity: 1; }
+.picker-text { display: flex; flex-direction: column; gap: 0.12rem; min-width: 0; }
+.picker-text .picker-note { font-size: 0.66rem; }
 
 .switch {
   position: relative;
@@ -828,6 +1032,11 @@ select {
   .opt { font-size: 0.8rem; }
   .opt-group { gap: 0.55rem; }
   #words { font-size: 1.15rem; gap: 0 0.8em; }
+  .picker-btn { min-width: 8.5rem; max-width: 58vw; padding: 0.38rem 0.5rem; }
+  .picker-panel { max-width: 80vw; }
+  .row-actions { gap: 0.45rem; }
+  .help-item { grid-template-columns: 1.8rem 1fr; gap: 0.7rem; padding: 0.8rem 0.85rem; }
+  .help-ico { width: 1.8rem; height: 1.8rem; }
   .sep { display: none; }        /* a "·" left dangling at a wrap looks broken */
   .timer { font-size: 1.15rem; }
   .hud-right { font-size: 0.74rem; gap: 0.8rem; }
@@ -875,7 +1084,8 @@ select {
 <section class="view" id="test-panel" aria-label="Typing test">
   <div class="stage">
 
-    <h1 class="wordmark">AruTypes</h1>
+    <h1 class="wordmark"><a href="./" title="AruTypes — back to the start"
+        aria-label="AruTypes — reload the page">AruTypes</a></h1>
 
     <div class="config" role="toolbar" aria-label="Test options" id="config">
       <div class="opt-group" id="case-select">
@@ -997,22 +1207,15 @@ select {
 
 <footer class="bar bottom">
   <div class="footer-left">
-    <span class="build" id="build">build 2026-12-31T16:04Z</span>
+    <span class="build" id="build">build 2026-12-31T16:25Z</span>
   </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close
   </div>
-  <label style="display:flex;align-items:center;gap:0.5rem">
-    theme
-    <select id="theme-select" aria-label="Theme">
-      <option value="neon">Neon Synth</option>
-      <option value="hacker">Terminal Hacker</option>
-      <option value="sunset">Cyber Sunset</option>
-      <option value="dracula">Dracula</option>
-      <option value="ocean">Deep Ocean</option>
-      <option value="paper">Paper (light)</option>
-    </select>
-  </label>
+  <div class="foot-theme">
+    <span>theme</span>
+    <div id="theme-select"></div>
+  </div>
 </footer>
 
 <!-- ------------------------------------------------------------- dashboard -->
@@ -1075,14 +1278,7 @@ select {
       <div>theme</div>
       <div class="hint">also in the footer</div>
     </div>
-    <select id="theme-select-2" aria-label="Theme">
-      <option value="neon">Neon Synth</option>
-      <option value="hacker">Terminal Hacker</option>
-      <option value="sunset">Cyber Sunset</option>
-      <option value="dracula">Dracula</option>
-      <option value="ocean">Deep Ocean</option>
-      <option value="paper">Paper (light)</option>
-    </select>
+    <div id="theme-select-2"></div>
   </div>
 
   <div class="settings-row">
@@ -1099,7 +1295,7 @@ select {
       <div class="hint" id="pack-hint">synthesised in the browser</div>
     </div>
     <div class="row-actions">
-      <select id="set-pack" aria-label="Keystroke sound pack"></select>
+      <div id="set-pack"></div>
       <button class="btn" id="pack-preview">listen</button>
     </div>
   </div>
@@ -1128,53 +1324,84 @@ select {
     <button class="btn" data-close>close</button>
   </div>
 
+  <p class="help-lead">
+    Seven cards, one idea each — <b>everything the app does beyond typing words</b>.
+  </p>
+
   <div class="help-list">
-    <div class="help-item">
-      <h3>ghost — race your best self</h3>
-      <p>
-        A <b>replay of your best run at these exact settings</b>: same mode, same length,
+    <section class="help-item" style="--i:0">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21v-8.5a5 5 0 0 1 10 0V21l-2.5-1.8L12 21l-2.5-1.8z"/><circle cx="10" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="14" cy="12" r="0.9" fill="currentColor" stroke="none"/></svg></span>
+      <div>
+        <h3>ghost<span class="help-tag">race yourself</span></h3>
+        <p>A <b>replay of your best run at these exact settings</b>: same mode, same length,
         same options. Switch it on under the words and a thin bar above the text shows
         how far <b>ahead or behind</b> that run you are, move by move. No best run for
-        these settings yet? Finish one test and the ghost starts racing you from the next.
-      </p>
-    </div>
-
-    <div class="help-item">
-      <h3>drill — practise what you actually miss</h3>
-      <p>
-        Press <b>drill</b> and the test is rebuilt from the words that contain the keys
+        these settings yet? Finish one test and the ghost starts racing you from the next.</p>
+        <div class="help-demo"><div class="ghost-demo"><div class="you"></div><div class="chaser"></div></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:1">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span>
+      <div>
+        <h3>drill<span class="help-tag">your weak keys</span></h3>
+        <p>Press <b>drill</b> and the test is rebuilt from the words that contain the keys
         you get wrong most often, worked out from your finished tests. It needs a few
-        tests first to have anything to go on. Drills are not scored against your
-        personal best.
-      </p>
-    </div>
-
-    <div class="help-item">
-      <h3>keys</h3>
-      <p>
-        <b>Tab</b> restarts with fresh words at any time, even before you begin.
-        <b>Shift+Tab</b> leaves the typing field for the buttons.
-        <b>Esc</b> closes dialogs and goes back from the results page.
-      </p>
-    </div>
-
-    <div class="help-item">
-      <h3>sound packs</h3>
-      <p>
-        Keystrokes are <b>generated in the browser</b>, never downloaded: pick Cherry MX
-        Blue, Topre, Typewriter, Lubed linear or Membrane in settings and press
-        <b>listen</b> to hear it. Space and enter get the heavier version of the same switch.
-      </p>
-    </div>
-
-    <div class="help-item">
-      <h3>reading the results</h3>
-      <p>
-        <b>wpm</b> is net speed with mistakes taken off, <b>raw</b> counts every character
-        typed, <b>acc</b> is correct keypresses, and <b>consistency</b> is how evenly paced
-        the run was — 100% means every word came at the same speed.
-      </p>
-    </div>
+        tests first to have anything to go on. Drills are <b>not scored against your
+        personal best</b>.</p>
+        <div class="help-demo"><div class="chips"><span class="chip hot">q</span><span class="chip hot">p</span><span class="chip">x</span><span class="chip">k</span><span class="chip on">drill</span></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:2">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h2.5l4.5 3.5v-12L6.5 9.5H4z"/><path d="M15.5 8.6a5 5 0 0 1 0 6.8"/><path d="M18.2 6a9 9 0 0 1 0 12"/></svg></span>
+      <div>
+        <h3>sound packs<span class="help-tag">five keyboards</span></h3>
+        <p>Keystrokes are <b>generated in the browser</b>, never downloaded: pick from
+        Cherry MX Blue, Topre, Typewriter, Lubed linear or Membrane in settings, and
+        press <b>listen</b> to hear it. Space and enter land heavier and lower, and
+        typewriter adds its bell on enter and the carriage on space.</p>
+        <div class="help-demo"><div class="chips"><span class="chip on">Cherry MX Blue</span><span class="chip">Topre</span><span class="chip">Typewriter</span><span class="chip">Lubed linear</span><span class="chip">Membrane</span></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:3">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01M8.5 16.8h7"/></svg></span>
+      <div>
+        <h3>keys<span class="help-tag">shortcuts</span></h3>
+        <p><b>Tab</b> restarts with fresh words at any time, even before you begin.
+        <b>Shift+Tab</b> leaves the typing field for the buttons. <b>Esc</b> closes
+        dialogs and goes back from the results page. <b>Ctrl+Enter</b> takes another
+        test the moment one is finished.</p>
+        <div class="help-demo"><div class="chips"><kbd>tab</kbd><span class="chip">restart</span><kbd>shift</kbd><kbd>tab</kbd><span class="chip">leave the field</span><kbd>esc</kbd><span class="chip">close</span></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:4">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19v-7M10 19V6M15.5 19v-9"/><path d="M2.5 21h19"/></svg></span>
+      <div>
+        <h3>reading the results<span class="help-tag">the numbers</span></h3>
+        <p><b>wpm</b> is net speed with mistakes taken off, <b>raw</b> counts every character
+        typed, <b>acc</b> is correct keypresses, and <b>consistency</b> is how evenly
+        paced the run was — 100% means every word came at the same speed.</p>
+        <div class="help-demo"><div class="chips"><span class="chip">wpm <em>net</em></span><span class="chip">raw <em>all</em></span><span class="chip">acc <em>%</em></span><span class="chip">consistency <em>%</em></span></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:5">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.9-1 1.9-1.9 0-.9-.6-1.4-.6-2.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="8" cy="10.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="1.05" fill="currentColor" stroke="none"/><circle cx="16" cy="10.5" r="1.05" fill="currentColor" stroke="none"/></svg></span>
+      <div>
+        <h3>six moods<span class="help-tag">themes</span></h3>
+        <p>The theme switch is in the footer and in settings — Neon Synth, Terminal Hacker,
+        Cyber Sunset, Dracula, Deep Ocean, or Paper for daylight. Everything, including
+        the charts and the heatmap, follows it.</p>
+        <div class="help-demo"><div class="swatches"><span class="swatch" style="background:#5ff0ff" title="Neon Synth"></span><span class="swatch" style="background:#35ff7d" title="Terminal Hacker"></span><span class="swatch" style="background:#ffab40" title="Cyber Sunset"></span><span class="swatch" style="background:#c3a6ff" title="Dracula"></span><span class="swatch" style="background:#59d5ee" title="Deep Ocean"></span><span class="swatch" style="background:#2f5cff" title="Paper"></span></div></div>
+      </div>
+    </section>
+    <section class="help-item" style="--i:6">
+      <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+      <div>
+        <h3>your data<span class="help-tag">stays here</span></h3>
+        <p>Every run, best and setting lives in <b>this browser only</b>. Nothing is uploaded
+        and there is no account — clearing your browser data clears your history with it.</p>
+        <div class="help-demo"><div class="chips"><span class="chip">no account</span><span class="chip">no upload</span><span class="chip">works offline</span></div></div>
+      </div>
+    </section>
   </div>
 </dialog>
 
