@@ -34,12 +34,16 @@ Or simply open `index.html` in a browser.
 
 ## Deploy
 
-Hosted on Vercel as a static site. `vercel.json` sets `cleanUrls`, a permanent
-redirect from the legacy `/arpittypes.html` path to `/`, and baseline security
-headers. Pushing to `main` deploys to production.
+Live at **[arpittypes.vercel.app](https://arpittypes.vercel.app)**.
 
-To deploy manually:
+Vercel project: `arpittypes` (team `arpitnetra`), deployed straight from this
+repo on `main` — there is no build step. `vercel.json` adds a permanent redirect
+from the legacy `/arpittypes.html` path to `/` and baseline security headers.
 
-```bash
-vercel --prod
-```
+Auto-deploy on push is **not** wired up yet: the Vercel GitHub app is not
+installed for this repo, so Vercel can't receive push events. To enable it,
+install the app on `arpitsinghgit/arpittypes` from the project's Git settings in
+the Vercel dashboard — from then on every push to `main` ships to production.
+
+Preview deployments are protected by Vercel Authentication, so only the
+production domain is publicly reachable.
