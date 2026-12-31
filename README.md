@@ -1,9 +1,14 @@
-# ArpitTypes
+# AruTypes
 
 A keyboard-first typing test with honest metrics, a ghost race against your own
-personal best, and drills built from the keys you actually miss.
+personal best, drills built from the keys you actually miss, and keystroke
+sounds you can choose from.
 
 **Live: [arpittypes.vercel.app](https://arpittypes.vercel.app)**
+
+New to it? The **how it works** button in the top bar explains ghost, drill,
+sounds and the shortcuts, and the line under the words says what the active
+ghost or drill is doing right now.
 
 No framework, no bundler, no build step, no runtime dependencies. The browser
 loads the files as-is.
@@ -16,6 +21,10 @@ loads the files as-is.
 - Infinite word buffer: fast typists can never run the field dry
 - Backspace walks back into the previous word only if that word still has a mistake
 - Caps Lock warning, focus-loss overlay, smooth caret and line scrolling
+- Three-row field sized from its own line height, so rows can never overlap;
+  the queue is topped up mid-run and continues the same sentence
+- Spacious type: large mono glyphs, wide word gaps, one row of breathing room
+  above and below the active line
 
 **Measurement**
 - **Net WPM** — correct characters ÷ 5, per minute
@@ -25,6 +34,21 @@ loads the files as-is.
 - **Consistency** — `100 − coefficient of variation` of *instantaneous* per-second
   WPM, not of a running average, which is what makes the number mean something
 - Character breakdown: correct, incorrect, extra, missed, and total keystrokes
+
+**Sound**
+- Five synthesised switch packs — Cherry MX Blue, Topre, Typewriter, Lubed
+  linear, Membrane — picked in Settings, auditioned with a *listen* button
+- Generated with the Web Audio API: no audio files, nothing downloaded, works
+  offline, and every press is slightly different so it never sounds robotic
+- Space and enter get the heavier, lower version of the same switch
+
+**No stale builds**
+- The service worker sends HTML and JS to the network first and only falls back
+  to cache offline, so a deploy can never pair a new page with an old script
+- Preview and localhost hosts do not register a worker at all (an old one is
+  removed), and the dev server answers `Cache-Control: no-store`
+- Every listener is bound through a guard that survives a missing element, so
+  one absent node costs one feature instead of the whole interface
 
 **Ghost race**
 Every personal best stores its per-second curve. On the same settings, a dashed
@@ -67,7 +91,7 @@ without a browser.
 ES modules need to be served over HTTP (not `file://`):
 
 ```bash
-npm run dev      # python3 -m http.server 3000 -> http://localhost:3000
+npm run dev      # node scripts/serve.mjs .  -> http://localhost:3000 (no-store)
 ```
 
 ## Tests

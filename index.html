@@ -2,8 +2,73 @@
 <html lang="en" data-theme="neon">
 <head>
 <meta charset="UTF-8">
+<script>
+/*
+ * Runs before app.js, straight out of the document, so it works even when an
+ * older script is still being served from cache.
+ *
+ *  - on preview/dev hosts no worker is allowed to survive at all
+ *  - on the deployed site, a worker from a previous build is removed before it
+ *    can pair this document with yesterday's script
+ */
+(function () {
+  var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
+  var BUILD = '2026-12-31T15:59Z';
+  var BUILD_KEY = 'at.build';
+  var RELOAD_KEY = 'at.reloaded.' + BUILD;
+
+  if (!('serviceWorker' in navigator)) return;
+
+  function clearAll() {
+    return navigator.serviceWorker
+      .getRegistrations()
+      .then(function (regs) {
+        return Promise.all((regs || []).map(function (r) { return r.unregister(); }));
+      })
+      .then(function () {
+        var store = window.caches;
+        if (!store) return undefined;
+        return store.keys().then(function (keys) {
+          return Promise.all(keys.map(function (k) { return store.delete(k); }));
+        });
+      });
+  }
+
+  function reloadOnce() {
+    try {
+      if (sessionStorage.getItem(RELOAD_KEY)) return;
+      sessionStorage.setItem(RELOAD_KEY, '1');
+    } catch (e) {
+      return; // no session storage: do not risk a reload loop
+    }
+    location.reload();
+  }
+
+  if (!PROD) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(function (regs) {
+        if (!regs || !regs.length) return;
+        return clearAll().then(reloadOnce);
+      })
+      .catch(function () {});
+    return;
+  }
+
+  // Deployed site: only evict when this document is a newer build than the one
+  // the active worker was installed for.
+  var previous = null;
+  try {
+    previous = localStorage.getItem(BUILD_KEY);
+    localStorage.setItem(BUILD_KEY, BUILD);
+  } catch (e) {}
+  if (previous !== null && previous !== BUILD && navigator.serviceWorker.controller) {
+    clearAll().then(reloadOnce).catch(function () {});
+  }
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>ArpitTypes — typing test</title>
+<title>AruTypes — typing test</title>
 <meta name="description" content="A keyboard-first typing test: net and raw WPM, accuracy, consistency, a ghost race against your personal best, and drills built from the keys you actually miss.">
 <meta name="theme-color" content="#0f0c29">
 <link rel="canonical" href="https://arpittypes.vercel.app/">
@@ -12,13 +77,13 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arpittypes.vercel.app/">
-<meta property="og:title" content="ArpitTypes — typing test">
+<meta property="og:title" content="AruTypes — typing test">
 <meta property="og:description" content="Net + raw WPM, accuracy, consistency, ghost racing and drills from the keys you miss.">
 <meta property="og:image" content="https://arpittypes.vercel.app/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="ArpitTypes — typing test">
+<meta name="twitter:title" content="AruTypes — typing test">
 <meta name="twitter:description" content="Net + raw WPM, accuracy, consistency, ghost racing and drills from the keys you miss.">
 <meta name="twitter:image" content="https://arpittypes.vercel.app/assets/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,292 +92,280 @@
 <style>
 /* ------------------------------------------------------------------ themes */
 :root {
-  --bg-1: #0f0c29;
-  --bg-2: #302b63;
-  --bg-3: #24243e;
-  --glass: rgba(20, 20, 35, 0.62);
-  --border: rgba(0, 240, 255, 0.18);
-  --main: #00f0ff;
-  --main-soft: rgba(0, 240, 255, 0.14);
-  --ok: #ffffff;
-  --dim: #5a668a;
-  --bad: #ff0055;
-  --extra: #b3003b;
-  --good: #38e08a;
+  --bg: #0b0918;
+  --bg-glow-1: #241f4d;
+  --bg-glow-2: #12203f;
+  --fg: #e9e9f5;
+  --dim: #8a91ab;
+  --dimmer: #626a8b;
+  --line: rgba(255, 255, 255, 0.07);
+  --accent: #5ff0ff;
+  --accent-ink: #06131a;
+  --bad: #ff5c7a;
+  --extra: #b8354f;
+  --good: #4ade80;
+  --surface: rgba(255, 255, 255, 0.025);
   --font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius: 18px;
-  --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --max: 780px;
 }
 
 [data-theme="hacker"] {
-  --bg-1: #000000; --bg-2: #04140a; --bg-3: #000000;
-  --glass: rgba(0, 18, 4, 0.72); --border: rgba(0, 255, 70, 0.22);
-  --main: #22ff66; --main-soft: rgba(34, 255, 102, 0.13);
-  --ok: #ccffcc; --dim: #0a6b2c; --bad: #ff3333; --extra: #992020; --good: #22ff66;
+  --bg: #000000; --bg-glow-1: #04180b; --bg-glow-2: #030c06;
+  --fg: #d3ffdf; --dim: #4f9e6b; --dimmer: #337a4f;
+  --accent: #35ff7d; --accent-ink: #00160a; --bad: #ff4d4d; --extra: #992b2b; --good: #35ff7d;
 }
 
 [data-theme="sunset"] {
-  --bg-1: #2b1055; --bg-2: #752253; --bg-3: #3a1830;
-  --glass: rgba(44, 20, 46, 0.66); --border: rgba(255, 166, 0, 0.26);
-  --main: #ffa600; --main-soft: rgba(255, 166, 0, 0.15);
-  --ok: #fff4e6; --dim: #8c5b7a; --bad: #ff3b3b; --extra: #8a1a1a; --good: #ffd166;
+  --bg: #170a25; --bg-glow-1: #4a1533; --bg-glow-2: #2a1030;
+  --fg: #ffeee0; --dim: #b98aa3; --dimmer: #86607a;
+  --accent: #ffab40; --accent-ink: #1c0d02; --bad: #ff5252; --extra: #8a1a1a; --good: #ffd166;
 }
 
 [data-theme="dracula"] {
-  --bg-1: #1e1f2b; --bg-2: #2b2d42; --bg-3: #161722;
-  --glass: rgba(32, 34, 48, 0.72); --border: rgba(189, 147, 249, 0.24);
-  --main: #bd93f9; --main-soft: rgba(189, 147, 249, 0.15);
-  --ok: #f8f8f2; --dim: #6272a4; --bad: #ff5555; --extra: #b3302f; --good: #50fa7b;
+  --bg: #16161f; --bg-glow-1: #2b2545; --bg-glow-2: #191a2b;
+  --fg: #f4f4fb; --dim: #8b95c2; --dimmer: #646c95;
+  --accent: #c3a6ff; --accent-ink: #12091f; --bad: #ff6b6b; --extra: #a13232; --good: #69f0a0;
 }
 
 [data-theme="ocean"] {
-  --bg-1: #021024; --bg-2: #052b4a; --bg-3: #011627;
-  --glass: rgba(4, 28, 48, 0.7); --border: rgba(72, 202, 228, 0.24);
-  --main: #48cae4; --main-soft: rgba(72, 202, 228, 0.14);
-  --ok: #e8f7ff; --dim: #3d6c8a; --bad: #ff6b6b; --extra: #a33434; --good: #90e0ef;
+  --bg: #030d1a; --bg-glow-1: #062a46; --bg-glow-2: #04182b;
+  --fg: #e6f6ff; --dim: #6f9cb8; --dimmer: #4d7a94;
+  --accent: #59d5ee; --accent-ink: #00131c; --bad: #ff7b7b; --extra: #a13838; --good: #7fe3c2;
 }
 
 [data-theme="paper"] {
-  --bg-1: #f4f1ea; --bg-2: #e6e0d4; --bg-3: #efe9dd;
-  --glass: rgba(255, 255, 255, 0.72); --border: rgba(30, 30, 40, 0.14);
-  --main: #1d4ed8; --main-soft: rgba(29, 78, 216, 0.1);
-  --ok: #16181d; --dim: #9aa0ac; --bad: #d7263d; --extra: #a01228; --good: #12864b;
-  --shadow: 0 18px 40px rgba(30, 30, 40, 0.12);
+  --bg: #f5f2ec; --bg-glow-1: #e6e2f7; --bg-glow-2: #e9e4d9;
+  --fg: #17181d; --dim: #8b8f9c; --dimmer: #b3b6c0;
+  --line: rgba(23, 24, 29, 0.09);
+  --accent: #2f5cff; --accent-ink: #ffffff; --bad: #d7263d; --extra: #a01228; --good: #12864b;
+  --surface: rgba(23, 24, 29, 0.03);
 }
 
 /* -------------------------------------------------------------------- base */
 * { box-sizing: border-box; }
 
-html, body { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
-  font-family: var(--font);
-  color: var(--ok);
-  background:
-    radial-gradient(1200px 600px at 12% -10%, var(--bg-2), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, var(--bg-3), transparent 55%),
-    var(--bg-1);
-  background-attachment: fixed;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  font-family: var(--font);
+  color: var(--fg);
+  background:
+    radial-gradient(900px 520px at 18% -8%, var(--bg-glow-1), transparent 62%),
+    radial-gradient(760px 460px at 92% 4%, var(--bg-glow-2), transparent 58%),
+    var(--bg);
+  background-attachment: fixed;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 0.4s ease, color 0.4s ease;
 }
 
 button, select, input { font-family: inherit; color: inherit; }
 
-::selection { background: var(--main); color: #06060c; }
+::selection { background: var(--accent); color: var(--accent-ink); }
 
-:focus-visible {
-  outline: 2px solid var(--main);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 
-/* ----------------------------------------------------------------- topbar */
-.topbar {
+/* ------------------------------------------------------------- header/foot */
+.bar {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 1.4rem 1.25rem 0.5rem;
+  padding: 1.35rem 1.5rem 0.5rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
+  transition: opacity 0.3s ease;
 }
 
-.logo {
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ok);
-  text-decoration: none;
+.nav { display: flex; align-items: center; gap: 1.15rem; }
+
+.bar.bottom {
+  padding: 0.75rem 1.5rem 1.5rem;
+  font-size: 0.78rem;
+  color: var(--dim);
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
 }
-.logo span { color: var(--main); text-shadow: 0 0 18px var(--main-soft); }
 
-.topnav { display: flex; align-items: center; gap: 0.5rem; }
+kbd {
+  font-family: inherit;
+  font-size: 0.68rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.08rem 0.32rem;
+  color: var(--fg);
+}
 
-/* ------------------------------------------------------------------ shell */
-.shell {
+/* -------------------------------------------------------------- text buttons */
+.tbtn {
+  border: 0;
+  background: none;
+  padding: 0.2rem 0;
+  font-size: 0.83rem;
+  color: var(--dim);
+  cursor: pointer;
+  position: relative;
+  transition: color 0.16s ease;
+}
+.tbtn:hover { color: var(--fg); }
+.tbtn[aria-pressed="true"], .tbtn.on { color: var(--accent); }
+.tbtn::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: -3px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.18s ease;
+}
+.tbtn:hover::after, .tbtn[aria-pressed="true"]::after { transform: scaleX(1); }
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.76rem;
+  padding: 0.42rem 0.82rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.btn-accent {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.btn-accent:hover { filter: brightness(1.07); color: var(--accent-ink); }
+
+/* ------------------------------------------------------------------- views */
+.view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.view[hidden] { display: none; }
+.view.enter { animation: viewIn 0.32s ease both; }
+
+@keyframes viewIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.stage {
+  flex: 1;
   width: 100%;
-  max-width: 1120px;
+  max-width: var(--max);
   margin: 0 auto;
-  padding: 0.75rem 1.25rem 2rem;
+  padding: 1.2rem 1.5rem 2.4rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  flex: 1;
+  justify-content: center;   /* the words sit in the middle of the screen */
+  min-height: 0;
 }
 
-.panel {
-  position: relative;
-  background: var(--glass);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+#results .stage {
+  justify-content: flex-start;
+  max-width: 860px;
+  padding-top: 2rem;
 }
 
-/* --------------------------------------------------------------- controls */
+/* ---------------------------------------------------------------- wordmark */
+.wordmark {
+  margin: 0 0 2.1rem;
+  align-self: center;
+  font-size: clamp(1.5rem, 1.1rem + 1.9vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  text-align: center;
+  user-select: none;
+  /* the flow: a gradient wide enough to sweep across the word */
+  background-image: linear-gradient(
+    100deg,
+    var(--accent) 0%,
+    var(--fg) 30%,
+    var(--accent) 52%,
+    var(--fg) 74%,
+    var(--accent) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wordflow 11s linear infinite;
+}
+
+@keyframes wordflow {
+  from { background-position: 0% 50%; }
+  to { background-position: 260% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wordmark { animation: none; background-position: 20% 50%; }
+}
+
+/* gradient-clipped text disappears in forced-colors modes; fall back to ink */
+@media (forced-colors: active) {
+  .wordmark { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; }
+}
+
+/* ------------------------------------------------------------------ config */
 .config {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
-  gap: 0.55rem;
-  padding: 0.6rem 0.85rem;
-  font-size: 0.78rem;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.82rem;
   transition: opacity 0.25s ease;
 }
 
-.group { display: flex; gap: 0.1rem; background: rgba(0, 0, 0, 0.18); border-radius: 10px; padding: 0.15rem; }
-[data-theme="paper"] .group { background: rgba(0, 0, 0, 0.05); }
+.opt-group { display: flex; align-items: center; gap: 0.75rem; }
 
-.divider { width: 1px; height: 20px; background: var(--border); margin: 0 0.15rem; }
-
-.chip {
+.opt {
   border: 0;
-  background: transparent;
+  background: none;
+  padding: 0.22rem 0;
+  font-size: 0.83rem;
   color: var(--dim);
-  font-size: 0.78rem;
-  font-weight: 500;
-  padding: 0.34rem 0.6rem;
-  border-radius: 8px;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+  transition: color 0.16s ease;
   white-space: nowrap;
 }
-.chip:hover { color: var(--ok); }
-.chip:active { transform: translateY(1px); }
-.chip[aria-pressed="true"] {
-  color: var(--main);
-  background: var(--main-soft);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
+.opt:hover { color: var(--fg); }
+.opt[aria-pressed="true"] { color: var(--accent); }
 
-.btn {
-  border: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.16);
-  color: var(--ok);
-  font-size: 0.78rem;
-  font-weight: 500;
-  padding: 0.42rem 0.8rem;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
-}
-[data-theme="paper"] .btn { background: rgba(255, 255, 255, 0.7); }
-.btn:hover { border-color: var(--main); color: var(--main); }
-.btn:active { transform: translateY(1px); }
+.sep { color: var(--dimmer); user-select: none; }
 
-.btn-primary {
-  background: var(--main);
-  border-color: var(--main);
-  color: #06060c;
-  font-weight: 700;
-}
-.btn-primary:hover { filter: brightness(1.08); color: #06060c; }
-
-.btn-ghost { border-color: transparent; color: var(--dim); }
-.btn-ghost:hover { color: var(--main); background: var(--main-soft); }
-
-/* ------------------------------------------------------------------- test */
-.test { padding: 1.25rem 1.4rem 1rem; min-height: 340px; display: flex; flex-direction: column; }
-
+/* --------------------------------------------------------------------- hud */
 .hud {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 0.5rem;
+  margin: 1.9rem 0 1rem;
+  min-height: 2rem;
   transition: opacity 0.3s ease;
 }
 
-.hud-primary {
-  font-size: 1.6rem;
+.hud-left { display: flex; align-items: center; gap: 0.7rem; }
+
+.timer {
+  font-size: 1.35rem;
   font-weight: 700;
-  color: var(--main);
-  text-shadow: 0 0 22px var(--main-soft);
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
-.hud-live { display: flex; gap: 0.9rem; font-size: 0.8rem; color: var(--dim); }
-.hud-live b { color: var(--ok); font-weight: 700; font-variant-numeric: tabular-nums; }
-.hud-live .ahead { color: var(--good); }
-.hud-live .behind { color: var(--bad); }
-
-/* ghost race bar */
-.race {
-  position: relative;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  margin: 0.35rem 0 1.1rem;
-  overflow: hidden;
-  transition: opacity 0.3s ease;
-}
-.race[hidden] { display: none; }
-.race-fill {
-  position: absolute; inset: 0 auto 0 0;
-  width: 0%;
-  background: linear-gradient(90deg, transparent, var(--main));
-  border-radius: 999px;
-  transition: width 0.35s linear;
-}
-.race-ghost {
-  position: absolute; top: -3px;
-  width: 3px; height: 12px;
-  background: var(--dim);
-  border-radius: 2px;
-  transition: left 0.35s linear;
-}
-
-.typing-wrap { position: relative; flex: 1; }
-
-#words {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 0 0.7em;
-  font-size: 1.55rem;
-  line-height: 2.05;
-  height: 4.1em;
-  overflow: hidden;
-  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
-  user-select: none;
-  will-change: transform;
-}
-
-.word { display: flex; border-bottom: 2px solid transparent; transition: border-color 0.2s ease; }
-.word.bad { border-bottom-color: var(--bad); }
-
-.letter { color: var(--dim); transition: color 0.08s linear, text-shadow 0.12s ease; }
-.letter.ok { color: var(--ok); }
-.letter.bad { color: var(--bad); text-shadow: 0 0 8px rgba(255, 0, 85, 0.35); }
-.letter.extra { color: var(--extra); }
-
-#caret {
-  position: absolute;
-  top: 0; left: 0;
-  width: 2.5px;
-  height: 1.35em;
-  background: var(--main);
-  border-radius: 2px;
-  box-shadow: 0 0 12px var(--main);
-  transition: transform 0.07s linear;
-  will-change: transform;
-}
-#caret.idle { animation: blink 1.05s steps(1) infinite; }
-@keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
-
-#caps {
-  position: absolute;
-  top: -1.35rem; left: 0;
-  font-size: 0.66rem;
+.caps {
+  font-size: 0.6rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--bad);
@@ -320,331 +373,478 @@ button, select, input { font-family: inherit; color: inherit; }
   transition: opacity 0.2s ease;
 }
 
+.hud-right {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.hud-right b { color: var(--fg); font-weight: 700; }
+.hud-right .ahead { color: var(--good); }
+.hud-right .behind { color: var(--bad); }
+
+/* ---------------------------------------------------------------- race bar */
+.race {
+  position: relative;
+  height: 2px;
+  background: var(--line);
+  margin: 0 0 1.15rem;
+  overflow: hidden;
+  /* always in the flow: showing/hiding it must never move the words */
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.race.on { opacity: 1; }
+
+.race-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.35s linear;
+}
+
+.race-ghost {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 6px;
+  background: var(--dim);
+  transition: left 0.35s linear;
+}
+
+/* ------------------------------------------------------------------- words */
+.typing-wrap { position: relative; }
+
+#words {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  /* generous word spacing: the line should read like prose, not a grid */
+  gap: 0 0.95em;
+  font-size: clamp(1.3rem, 1rem + 1.15vw, 1.8rem);
+  line-height: 2.15;
+  height: 6.45em;       /* exactly three rows — the active row sits in the middle */
+  overflow: hidden;     /* fallback for browsers without overflow: clip */
+  overflow: clip;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), filter 0.2s ease;
+  user-select: none;
+  will-change: transform;
+}
+
+.word { display: flex; transition: opacity 0.2s ease; }
+
+.letter { color: var(--dimmer); transition: color 0.07s linear; }
+.letter.ok { color: var(--fg); }
+.letter.bad { color: var(--bad); }
+.letter.extra { color: var(--extra); }
+
+.word.bad { box-shadow: inset 0 -1px 0 var(--bad); }
+
+#caret {
+  position: absolute;
+  top: 0; left: 0;
+  width: 2px;
+  height: 1.25em;
+  background: var(--accent);
+  border-radius: 1px;
+  transition: transform 0.07s linear;
+  will-change: transform;
+}
+#caret.idle { animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 0%, 45% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+/* overlay covers the words only, never the controls below */
 .focus-overlay {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  gap: 0.5rem;
+  inset: -0.4rem -0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: var(--dim);
-  font-size: 0.85rem;
-  background: color-mix(in srgb, var(--bg-1) 55%, transparent);
-  border-radius: var(--radius);
+  font-size: 0.8rem;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease;
-  z-index: 3;
+  z-index: 2;
 }
 .blurred .focus-overlay { opacity: 1; pointer-events: auto; cursor: pointer; }
-.blurred #words, .blurred .hud, .blurred .race { filter: blur(4px); }
+.blurred #words { filter: blur(3.5px); opacity: 0.75; }
 
-.test-footer {
+/* ---------------------------------------------------------------- controls */
+.controls {
+  position: relative;
+  z-index: 4;               /* always above the focus overlay */
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 1rem;
+  gap: 1rem;
+  margin-top: 2.1rem;
   flex-wrap: wrap;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   color: var(--dim);
   transition: opacity 0.3s ease;
 }
 
-.footer-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.controls-left { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
 
-/* focus mode: UI recedes while typing */
-body.focus-mode.typing .topbar,
-body.focus-mode.typing .config,
-body.focus-mode.typing .test-footer,
-body.focus-mode.typing .foot { opacity: 0.12; }
-body.focus-mode.typing .hud { opacity: 0.25; }
+.controls .hint { color: var(--dimmer); }
 
-/* ---------------------------------------------------------------- results */
-.results { padding: 1.4rem; display: none; }
-.results.show { display: block; animation: rise 0.35s ease both; }
-
-@keyframes rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
+.mode-help {
+  margin: 1.1rem 0 0;
+  min-height: 1.4rem;
+  font-size: 0.82rem;
+  line-height: 1.7;
+  color: var(--dim);
+  text-align: center;
+  max-width: 48ch;
+  align-self: center;
 }
+.mode-help b { color: var(--fg); font-weight: 700; }
 
+/* focus mode fades the chrome, never the words */
+body.focus-mode.typing .bar,
+body.focus-mode.typing .config,
+body.focus-mode.typing .controls,
+body.focus-mode.typing .hud,
+body.focus-mode.typing .wordmark { opacity: 0.1; }
+
+/* ----------------------------------------------------------------- results */
 .res-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 2rem;
   flex-wrap: wrap;
 }
 
-.badge-pb {
-  display: none;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #06060c;
-  background: var(--main);
-  padding: 0.3rem 0.6rem;
-  border-radius: 999px;
-  animation: pop 0.4s ease both;
-}
-.badge-pb.show { display: inline-block; }
-@keyframes pop { from { transform: scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
+.res-hero { display: flex; align-items: flex-end; gap: 1.1rem; flex-wrap: wrap; }
 
-.rank {
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--main);
-  border: 1px solid var(--border);
-  padding: 0.25rem 0.6rem;
-  border-radius: 999px;
-}
-
-.res-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 0.7rem;
-  margin-bottom: 1.1rem;
-}
-
-.stat {
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 0.75rem 0.85rem;
-}
-.stat .k { font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
-.stat .v {
-  font-size: 1.9rem;
-  font-weight: 700;
-  line-height: 1.2;
+.wpm-big {
+  font-size: clamp(4rem, 13vw, 7rem);
+  font-weight: 800;
+  line-height: 0.82;
+  letter-spacing: -0.03em;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
-  color: var(--ok);
 }
-.stat.hero .v { font-size: 2.6rem; color: var(--main); text-shadow: 0 0 26px var(--main-soft); }
-.stat.bad .v { color: var(--bad); }
-.stat .sub { font-size: 0.68rem; color: var(--dim); margin-top: 0.15rem; }
 
-.breakdown {
-  display: flex;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.1rem;
-  font-size: 0.72rem;
-}
-.breakdown span {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.28rem 0.55rem;
-  color: var(--dim);
-}
-.breakdown b { color: var(--ok); }
-.breakdown .c-correct b { color: var(--good); }
-.breakdown .c-incorrect b { color: var(--bad); }
-.breakdown .c-extra b { color: var(--extra); }
+.wpm-unit { font-size: 0.9rem; color: var(--dim); letter-spacing: 0.18em; text-transform: uppercase; padding-bottom: 0.6rem; }
 
-.chart-box { margin-bottom: 1.1rem; }
-.section-label {
+.res-tags { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-top: 1.1rem; }
+
+.rank-tag {
   font-size: 0.66rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--dim);
-  margin-bottom: 0.45rem;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.24rem 0.66rem;
 }
 
-.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.2rem; }
+.pb-tag {
+  display: none;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 999px;
+  padding: 0.24rem 0.66rem;
+}
+.pb-tag.show { display: inline-block; }
 
-/* ----------------------------------------------------------------- history */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 1.6rem 1.4rem;
+  margin: 2.6rem 0 0;
+}
+
+.stat .k {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 0.35rem;
+}
+.stat .v {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.stat .sub { font-size: 0.66rem; color: var(--dimmer); margin-top: 0.4rem; }
+.stat.err .v { color: var(--bad); }
+
+.breakdown {
+  margin: 2rem 0 0;
+  font-size: 0.72rem;
+  color: var(--dim);
+  display: flex;
+  gap: 1.3rem;
+  flex-wrap: wrap;
+}
+.breakdown b { color: var(--fg); font-weight: 700; }
+.breakdown .c-ok b { color: var(--good); }
+.breakdown .c-bad b { color: var(--bad); }
+
+.section { margin-top: 3rem; }
+
+.section-label {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 0.9rem;
+}
+
+canvas { display: block; width: 100%; }
+
+.res-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 2.4rem; }
+
+/* ------------------------------------------------------------------- table */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; min-width: 460px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.76rem; min-width: 420px; }
+
 th {
   text-align: left;
-  font-size: 0.62rem;
-  letter-spacing: 0.13em;
+  font-size: 0.6rem;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--dim);
   font-weight: 500;
-  padding: 0.45rem 0.5rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0.55rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
 }
-td { padding: 0.45rem 0.5rem; border-bottom: 1px solid rgba(255, 255, 255, 0.045); color: var(--dim); }
-[data-theme="paper"] td { border-bottom-color: rgba(0, 0, 0, 0.06); }
-td.wpm { color: var(--ok); font-weight: 700; }
+td {
+  padding: 0.62rem 0.55rem 0.62rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+td.wpm { color: var(--fg); font-weight: 700; }
 td.err { color: var(--bad); }
-tr.fresh td { background: var(--main-soft); }
+tr:last-child td { border-bottom: 0; }
+tr.fresh td { color: var(--fg); }
 
 .del {
-  border: 0; background: transparent; color: var(--dim);
-  cursor: pointer; font-size: 0.95rem; line-height: 1;
-  padding: 0.1rem 0.3rem; border-radius: 6px;
+  border: 0;
+  background: none;
+  color: var(--dimmer);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0.1rem 0.3rem;
+  border-radius: 5px;
 }
-.del:hover { color: var(--bad); background: rgba(255, 0, 85, 0.1); }
+.del:hover { color: var(--bad); }
 
-.empty { color: var(--dim); font-size: 0.76rem; padding: 0.9rem 0.2rem; }
+.empty { color: var(--dim); font-size: 0.76rem; padding: 0.6rem 0; }
 
-/* ------------------------------------------------------------------ dialogs */
+/* -------------------------------------------------------------------- help */
+.help-list { display: grid; gap: 1.4rem; margin-top: 1.4rem; }
+
+.help-item h3 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.help-item p {
+  margin: 0.5rem 0 0;
+  font-size: 0.86rem;
+  line-height: 1.75;
+  color: var(--dim);
+}
+
+.help-item b { color: var(--fg); font-weight: 700; }
+
+/* ----------------------------------------------------------------- dialogs */
 dialog {
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-1) 92%, black);
-  color: var(--ok);
-  border-radius: var(--radius);
-  padding: 1.35rem;
-  width: min(760px, calc(100vw - 2rem));
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 96%, white);
+  color: var(--fg);
+  border-radius: 14px;
+  padding: 1.5rem;
+  width: min(720px, calc(100vw - 2rem));
   max-height: min(86vh, 900px);
-  box-shadow: var(--shadow);
+  overflow: auto;              /* a long dialog scrolls instead of spilling */
+  overscroll-behavior: contain;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
 }
-dialog::backdrop { background: rgba(3, 3, 10, 0.66); backdrop-filter: blur(4px); }
+dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); }
 
 .dlg-head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 1rem; margin-bottom: 1rem;
-}
-.dlg-head h2 { font-size: 0.95rem; margin: 0; letter-spacing: 0.1em; text-transform: uppercase; color: var(--main); }
-
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 0.6rem; margin-bottom: 1.1rem; }
-.tile { border: 1px solid var(--border); border-radius: 12px; padding: 0.6rem 0.7rem; }
-.tile .k { font-size: 0.6rem; letter-spacing: 0.13em; text-transform: uppercase; color: var(--dim); }
-.tile .v { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-
-/* keyboard heatmap */
-.keyboard { margin-bottom: 1.1rem; }
-.kb-row { display: flex; gap: 4px; margin-bottom: 4px; }
-.key {
-  flex: 1;
-  aspect-ratio: 1 / 1;
-  max-width: 44px;
-  display: grid;
-  place-items: center;
-  font-size: 0.72rem;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  color: var(--dim);
-  background: rgba(255, 255, 255, 0.03);
-  cursor: default;
-  transition: transform 0.12s ease;
-}
-.key[data-rate]:hover { transform: translateY(-2px); }
-.key.cold { color: var(--ok); }
-
-.settings-row {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border);
-  font-size: 0.8rem;
-}
-.settings-row:last-of-type { border-bottom: 0; }
-.settings-row .hint { font-size: 0.68rem; color: var(--dim); margin-top: 0.15rem; }
-
-select {
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-[data-theme="paper"] select { background: rgba(255, 255, 255, 0.8); }
-
-.switch {
-  position: relative; width: 40px; height: 22px; border-radius: 999px;
-  border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25);
-  cursor: pointer; padding: 0; flex: none;
-}
-.switch::after {
-  content: ''; position: absolute; top: 2px; left: 2px;
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--dim); transition: transform 0.18s ease, background 0.18s ease;
-}
-.switch[aria-checked="true"] { background: var(--main-soft); border-color: var(--main); }
-.switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--main); }
-
-/* -------------------------------------------------------------------- foot */
-.foot {
-  width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 0.6rem 1.25rem 1.6rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  margin-bottom: 1.6rem;
+}
+.dlg-head h2 {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 1.4rem;
+  margin-bottom: 2rem;
+}
+.tile .k { font-size: 0.6rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.tile .v { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 0.25rem; }
+
+.keyboard { margin-bottom: 0.5rem; }
+.kb-row { display: flex; gap: 5px; margin-bottom: 5px; }
+.key {
+  flex: 1;
+  aspect-ratio: 1 / 1;
+  max-width: 42px;
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+  border-radius: 6px;
+  color: var(--dimmer);
+  background: var(--surface);
+  cursor: default;
+  transition: transform 0.12s ease;
+}
+.key[data-rate]:hover { transform: translateY(-2px); }
+
+.row-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8rem;
   flex-wrap: wrap;
-  font-size: 0.72rem;
-  color: var(--dim);
-  transition: opacity 0.3s ease;
 }
-.foot kbd {
-  font-family: inherit;
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  padding: 0.05rem 0.3rem;
-  font-size: 0.68rem;
-  color: var(--ok);
+.settings-row:last-of-type { border-bottom: 0; }
+.settings-row .hint { font-size: 0.68rem; color: var(--dim); margin-top: 0.2rem; }
+
+select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.76rem;
+  cursor: pointer;
 }
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 21px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 15px; height: 15px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+.switch[aria-checked="true"] { border-color: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(17px); background: var(--accent); }
 
 /* ------------------------------------------------------------------- toast */
 #toast {
   position: fixed;
-  left: 50%; bottom: 1.5rem;
-  transform: translate(-50%, 20px);
-  background: var(--main);
-  color: #06060c;
-  font-size: 0.78rem;
+  left: 50%;
+  bottom: 1.6rem;
+  transform: translate(-50%, 16px);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.76rem;
   font-weight: 700;
-  padding: 0.55rem 0.95rem;
+  padding: 0.5rem 0.9rem;
   border-radius: 999px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease;
   z-index: 60;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* hidden input: keeps mobile keyboards alive, never displays */
+/* keeps mobile keyboards alive, never displays */
 #capture {
   position: absolute;
   opacity: 0;
-  width: 1px; height: 1px;
+  width: 1px;
+  height: 1px;
   top: 0; left: 0;
   border: 0;
   padding: 0;
   z-index: -1;
-  font-size: 16px; /* stops iOS zoom-on-focus */
+  font-size: 16px;
 }
 
 .sr-only {
-  position: absolute; width: 1px; height: 1px;
-  padding: 0; margin: -1px; overflow: hidden;
-  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* -------------------------------------------------------------- responsive */
-@media (max-width: 900px) {
-  #words { font-size: 1.35rem; line-height: 1.95; height: 3.9em; }
-  .stat .v { font-size: 1.6rem; }
-  .stat.hero .v { font-size: 2.1rem; }
+@media (max-width: 720px) {
+  .bar { padding: 1rem 1.1rem 0.35rem; }
+  .bar.bottom { padding: 0.5rem 1.1rem 1.2rem; }
+  .stage { padding: 0.5rem 1.1rem 1.5rem; }
+  .config { gap: 0.45rem 1rem; font-size: 0.8rem; }
+  .opt { font-size: 0.8rem; }
+  .opt-group { gap: 0.55rem; }
+  #words { font-size: 1.15rem; gap: 0 0.8em; }
+  .sep { display: none; }        /* a "·" left dangling at a wrap looks broken */
+  .timer { font-size: 1.15rem; }
+  .hud-right { font-size: 0.74rem; gap: 0.8rem; }
+  .controls { margin-top: 1.2rem; font-size: 0.76rem; }
+  .controls-left { gap: 0.9rem; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); gap: 1.3rem; }
+  .stat .v { font-size: 1.35rem; }
+  .wpm-big { font-size: clamp(3.4rem, 22vw, 5rem); }
+  dialog { padding: 1.1rem; }
+  .key { font-size: 0.6rem; border-radius: 5px; }
+  .footer-left { display: flex; align-items: center; gap: 1rem; }
+
+.build {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--dimmer);
+  font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 640px) {
-  .topbar { padding: 1rem 0.9rem 0.35rem; }
-  .shell { padding: 0.5rem 0.9rem 1.5rem; gap: 0.75rem; }
-  .foot { padding: 0.5rem 0.9rem 1.2rem; }
-  .test { padding: 1rem 1rem 0.85rem; min-height: 300px; }
-  #words { font-size: 1.15rem; line-height: 1.9; height: 3.8em; gap: 0 0.6em; }
-  .hud-primary { font-size: 1.3rem; }
-  .hud-live { font-size: 0.72rem; gap: 0.6rem; }
-  .config { font-size: 0.72rem; padding: 0.5rem 0.6rem; gap: 0.35rem; }
-  .chip { padding: 0.3rem 0.45rem; font-size: 0.72rem; }
-  .results { padding: 1rem; }
-  .res-grid { grid-template-columns: repeat(2, 1fr); }
-  dialog { padding: 1rem; }
-  .key { font-size: 0.62rem; border-radius: 5px; }
-  .foot { justify-content: center; text-align: center; }
-  .kbd-hints { display: none; }
+.kbd-hints { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -659,124 +859,147 @@ select {
 </head>
 <body>
 
-<header class="topbar">
-  <a class="logo" href="/">Arpit<span>Types</span></a>
-  <nav class="topnav" aria-label="Main">
-    <button class="btn btn-ghost" id="open-stats" aria-haspopup="dialog">stats</button>
-    <button class="btn btn-ghost" id="open-settings" aria-haspopup="dialog">settings</button>
-    <button class="btn" id="install-btn" hidden>install app</button>
+<header class="bar">
+  <nav class="nav" aria-label="Main">
+    <button class="tbtn" id="open-help" aria-haspopup="dialog">how it works</button>
+    <button class="tbtn" id="open-stats" aria-haspopup="dialog">stats</button>
+    <button class="tbtn" id="open-settings" aria-haspopup="dialog">settings</button>
+    <button class="tbtn" id="install-btn" hidden>install</button>
   </nav>
 </header>
 
-<main class="shell">
+<!-- ============================================================== TYPING -->
+<section class="view" id="test-panel" aria-label="Typing test">
+  <div class="stage">
 
-  <div class="panel config" id="config" role="toolbar" aria-label="Test options">
-    <div class="group" id="case-select">
-      <button class="chip" data-case="lower" aria-pressed="true">lowercase</button>
-      <button class="chip" data-case="mixed" aria-pressed="false">Mixed Case</button>
-    </div>
-    <div class="divider" aria-hidden="true"></div>
-    <div class="group" id="mod-select">
-      <button class="chip" data-mod="punct" aria-pressed="false">[@] punctuation</button>
-      <button class="chip" data-mod="numbers" aria-pressed="false">[#] numbers</button>
-    </div>
-    <div class="divider" aria-hidden="true"></div>
-    <div class="group" id="mode-select">
-      <button class="chip" data-mode="time" aria-pressed="true">⏳ time</button>
-      <button class="chip" data-mode="words" aria-pressed="false">words</button>
-    </div>
-    <div class="divider" aria-hidden="true"></div>
-    <div class="group" id="value-select" role="group" aria-label="Test length"></div>
-    <div style="flex:1"></div>
-    <button class="chip" id="drill-btn" title="Generate a test from the keys you miss most">🎯 drill</button>
-  </div>
+    <h1 class="wordmark">AruTypes</h1>
 
-  <section class="panel test" id="test-panel" aria-label="Typing test">
-    <div class="focus-overlay" id="focus-overlay">
-      <div><strong>Click here or press any key to focus</strong></div>
-      <div id="focus-sub">the timer starts on your first keystroke</div>
+    <div class="config" role="toolbar" aria-label="Test options" id="config">
+      <div class="opt-group" id="case-select">
+        <button class="opt" data-case="lower" aria-pressed="true">lowercase</button>
+        <button class="opt" data-case="mixed" aria-pressed="false">mixed case</button>
+      </div>
+      <span class="sep" aria-hidden="true">·</span>
+      <div class="opt-group" id="mod-select">
+        <button class="opt" data-mod="punct" aria-pressed="false">punctuation</button>
+        <button class="opt" data-mod="numbers" aria-pressed="false">numbers</button>
+      </div>
+      <span class="sep" aria-hidden="true">·</span>
+      <div class="opt-group" id="mode-select">
+        <button class="opt" data-mode="time" aria-pressed="true">time</button>
+        <button class="opt" data-mode="words" aria-pressed="false">words</button>
+      </div>
+      <span class="sep" aria-hidden="true">·</span>
+      <div class="opt-group" id="value-select" role="group" aria-label="Test length"></div>
+      <span class="sep" aria-hidden="true">·</span>
+      <button class="opt" id="drill-btn" title="Generate a test from the keys you miss most">drill</button>
     </div>
 
     <div class="hud">
-      <div class="hud-primary" id="hud">30s</div>
-      <div class="hud-live">
+      <div class="hud-left">
+        <div class="timer" id="hud">30s</div>
+        <div class="caps" id="caps">caps lock</div>
+      </div>
+      <div class="hud-right">
         <span id="live-wpm" hidden><b>0</b> wpm</span>
         <span id="live-acc" hidden><b>100</b>% acc</span>
         <span id="live-ghost" hidden>ghost <b>—</b></span>
       </div>
     </div>
 
-    <div class="race" id="race" hidden aria-hidden="true">
+    <div class="race" id="race" aria-hidden="true">
       <div class="race-fill" id="race-fill"></div>
       <div class="race-ghost" id="race-ghost"></div>
     </div>
 
     <div class="typing-wrap">
-      <div id="caps">caps lock</div>
       <div id="words"><div id="caret" class="idle"></div></div>
-    </div>
-
-    <div class="test-footer">
-      <div class="footer-actions">
-        <button class="btn" id="restart-btn" title="Restart (Tab)">↻ restart</button>
-        <button class="btn btn-ghost" id="ghost-btn" aria-pressed="true" title="Race your personal best">👻 ghost on</button>
-        <button class="btn btn-ghost" id="focus-btn" aria-pressed="false" title="Dim the interface while typing">🎧 focus off</button>
+      <div class="focus-overlay" id="focus-overlay">
+        <div>click here or press any key to focus</div>
       </div>
-      <div id="drill-note" hidden>🎯 drill mode — weak keys targeted</div>
     </div>
-  </section>
 
-  <section class="panel results" id="results" aria-live="polite" aria-label="Results">
+    <div class="controls">
+      <div class="controls-left">
+        <button class="tbtn" id="restart-btn" title="Restart (Tab)">↻ restart</button>
+        <button class="tbtn" id="ghost-btn" aria-pressed="true" title="Race your personal best">ghost</button>
+        <button class="tbtn" id="focus-btn" aria-pressed="false" title="Dim the interface while typing">focus</button>
+      </div>
+      <span class="hint"><kbd>tab</kbd> restart</span>
+    </div>
+
+    <p class="mode-help" id="mode-help" aria-live="polite"></p>
+
+  </div>
+</section>
+
+<!-- ============================================================= RESULTS -->
+<section class="view" id="results" hidden aria-label="Results" aria-live="polite">
+  <div class="stage">
+
     <div class="res-head">
-      <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
-        <span class="badge-pb" id="pb-badge">⚡ personal best</span>
-        <span class="rank" id="rank">—</span>
-      </div>
-      <div class="actions" style="margin:0">
+      <button class="tbtn" id="back-btn">← back to test</button>
+      <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
         <button class="btn" id="share-btn">↗ share card</button>
-        <button class="btn btn-primary" id="next-btn">next test <kbd style="opacity:.6">tab</kbd></button>
+        <button class="btn btn-accent" id="next-btn">take another test</button>
       </div>
     </div>
 
-    <div class="res-grid">
-      <div class="stat hero"><div class="k">wpm</div><div class="v" id="r-wpm">0</div><div class="sub" id="r-wpm-sub">net</div></div>
+    <div class="res-hero">
+      <div class="wpm-big" id="r-wpm">0</div>
+      <div class="wpm-unit">wpm</div>
+    </div>
+
+    <div class="res-tags">
+      <span class="pb-tag" id="pb-badge">⚡ personal best</span>
+      <span class="rank-tag" id="rank">—</span>
+      <span class="rank-tag" id="r-wpm-sub" style="color:var(--dim);border-color:transparent;padding-left:0">net</span>
+    </div>
+
+    <div class="stat-row">
       <div class="stat"><div class="k">accuracy</div><div class="v" id="r-acc">0%</div><div class="sub" id="r-acc-sub">0/0 chars</div></div>
       <div class="stat"><div class="k">consistency</div><div class="v" id="r-cons">0%</div><div class="sub">wpm stability</div></div>
       <div class="stat"><div class="k">raw</div><div class="v" id="r-raw">0</div><div class="sub">every keystroke</div></div>
-      <div class="stat bad"><div class="k">errors</div><div class="v" id="r-err">0</div><div class="sub" id="r-err-sub">—</div></div>
+      <div class="stat err"><div class="k">errors</div><div class="v" id="r-err">0</div><div class="sub" id="r-err-sub">—</div></div>
       <div class="stat"><div class="k">time</div><div class="v" id="r-time">0s</div><div class="sub" id="r-mode">time</div></div>
     </div>
 
     <div class="breakdown">
-      <span class="c-correct">correct <b id="r-correct">0</b></span>
-      <span class="c-incorrect">incorrect <b id="r-incorrect">0</b></span>
-      <span class="c-extra">extra <b id="r-extra">0</b></span>
+      <span class="c-ok">correct <b id="r-correct">0</b></span>
+      <span class="c-bad">incorrect <b id="r-incorrect">0</b></span>
+      <span>extra <b id="r-extra">0</b></span>
       <span>missed <b id="r-missed">0</b></span>
       <span>keystrokes <b id="r-keys">0</b></span>
     </div>
 
-    <div class="chart-box">
-      <div class="section-label">// wpm over time <span id="ghost-legend" hidden>— dashed line is your pb</span></div>
-      <canvas id="chart-wpm" aria-label="WPM over time chart" role="img"></canvas>
+    <div class="section">
+      <div class="section-label">wpm over time <span id="ghost-legend" hidden>· dashed is your pb</span></div>
+      <canvas id="chart-wpm" height="200" aria-label="WPM over time chart" role="img"></canvas>
     </div>
 
-    <div class="section-label">// session history</div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>wpm</th><th>raw</th><th>acc</th><th>cons</th><th>err</th><th>mode</th><th>when</th><th><span class="sr-only">actions</span></th></tr>
-        </thead>
-        <tbody id="history-body"></tbody>
-      </table>
+    <div class="section">
+      <div class="section-label">recent runs</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>wpm</th><th>raw</th><th>acc</th><th>cons</th><th>err</th><th>mode</th><th>when</th><th><span class="sr-only">delete</span></th></tr>
+          </thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
     </div>
-  </section>
-</main>
 
-<footer class="foot">
+  </div>
+</section>
+
+<footer class="bar bottom">
+  <div class="footer-left">
+    <span class="build" id="build">build 2026-12-31T15:59Z</span>
+  </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close
   </div>
-  <label style="display:flex;align-items:center;gap:0.45rem">
+  <label style="display:flex;align-items:center;gap:0.5rem">
     theme
     <select id="theme-select" aria-label="Theme">
       <option value="neon">Neon Synth</option>
@@ -793,7 +1016,7 @@ select {
 <dialog id="stats-dialog" aria-label="Your stats">
   <div class="dlg-head">
     <h2>your stats</h2>
-    <button class="btn btn-ghost" data-close>esc</button>
+    <button class="btn" data-close>close</button>
   </div>
 
   <div class="tiles">
@@ -802,30 +1025,36 @@ select {
     <div class="tile"><div class="k">best wpm</div><div class="v" id="t-best">0</div></div>
     <div class="tile"><div class="k">avg acc</div><div class="v" id="t-acc">0%</div></div>
     <div class="tile"><div class="k">streak</div><div class="v" id="t-streak">0d</div></div>
-    <div class="tile"><div class="k">typed</div><div class="v" id="t-typed">0</div></div>
+    <div class="tile"><div class="k">chars typed</div><div class="v" id="t-typed">0</div></div>
   </div>
 
-  <div class="section-label">// wpm trend</div>
-  <div class="chart-box"><canvas id="chart-trend" aria-label="WPM trend chart" role="img"></canvas></div>
-
-  <div class="section-label">// personal bests</div>
-  <div class="table-wrap" style="margin-bottom:1.1rem">
-    <table>
-      <thead><tr><th>wpm</th><th>acc</th><th>cons</th><th>config</th><th>when</th></tr></thead>
-      <tbody id="pb-body"></tbody>
-    </table>
+  <div class="section" style="margin-top:0">
+    <div class="section-label">wpm trend</div>
+    <canvas id="chart-trend" height="160" aria-label="WPM trend chart" role="img"></canvas>
   </div>
 
-  <div class="section-label">// error heatmap <span id="heat-note" style="text-transform:none;letter-spacing:0">— red keys cost you the most</span></div>
-  <div class="keyboard" id="keyboard"></div>
-
-  <div class="section-label">// drill your weak keys</div>
-  <div class="table-wrap" style="margin-bottom:0.9rem">
-    <div id="drill-list" class="breakdown" style="margin:0"></div>
+  <div class="section">
+    <div class="section-label">personal bests</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>wpm</th><th>acc</th><th>cons</th><th>config</th><th>when</th></tr></thead>
+        <tbody id="pb-body"></tbody>
+      </table>
+    </div>
   </div>
 
-  <div class="actions">
-    <button class="btn btn-primary" id="start-drill">🎯 start drill</button>
+  <div class="section">
+    <div class="section-label">error heatmap <span id="heat-note" style="text-transform:none;letter-spacing:0">— red keys cost you the most</span></div>
+    <div class="keyboard" id="keyboard"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">drill your weak keys</div>
+    <div class="breakdown" id="drill-list" style="margin-top:0"></div>
+  </div>
+
+  <div class="res-actions">
+    <button class="btn btn-accent" id="start-drill">start drill</button>
     <button class="btn" id="clear-history">clear history</button>
     <button class="btn" id="clear-keys">clear key data</button>
   </div>
@@ -835,7 +1064,7 @@ select {
 <dialog id="settings-dialog" aria-label="Settings">
   <div class="dlg-head">
     <h2>settings</h2>
-    <button class="btn btn-ghost" data-close>esc</button>
+    <button class="btn" data-close>close</button>
   </div>
 
   <div class="settings-row">
@@ -856,36 +1085,31 @@ select {
   <div class="settings-row">
     <div>
       <div>keystroke sound</div>
-      <div class="hint">synthesised, no files downloaded</div>
+      <div class="hint">synthesised, nothing downloaded</div>
     </div>
     <button class="switch" id="set-sound" role="switch" aria-checked="false" aria-label="Keystroke sound"></button>
   </div>
 
   <div class="settings-row">
     <div>
-      <div>focus mode</div>
-      <div class="hint">dim everything except the words while you type</div>
+      <div>sound pack</div>
+      <div class="hint" id="pack-hint">synthesised in the browser</div>
     </div>
-    <button class="switch" id="set-focus" role="switch" aria-checked="false" aria-label="Focus mode"></button>
+    <div class="row-actions">
+      <select id="set-pack" aria-label="Keystroke sound pack"></select>
+      <button class="btn" id="pack-preview">listen</button>
+    </div>
   </div>
 
   <div class="settings-row">
     <div>
-      <div>ghost race</div>
-      <div class="hint">race your personal best on the same settings</div>
-    </div>
-    <button class="switch" id="set-ghost" role="switch" aria-checked="true" aria-label="Ghost race"></button>
-  </div>
-
-  <div class="settings-row">
-    <div>
-      <div>live wpm</div>
-      <div class="hint">show running speed while you type</div>
+      <div>live wpm while typing</div>
+      <div class="hint">ghost and focus live under the words instead</div>
     </div>
     <button class="switch" id="set-live" role="switch" aria-checked="true" aria-label="Live WPM"></button>
   </div>
 
-  <p class="hint" style="margin-top:1rem">
+  <p class="hint" style="margin:1.4rem 0 0;font-size:0.7rem;color:var(--dim)">
     Everything is stored in this browser only. Nothing is uploaded, and there is no account.
   </p>
 </dialog>
@@ -894,6 +1118,62 @@ select {
        autocapitalize="off" spellcheck="false" aria-hidden="true" tabindex="-1">
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="sr-only" id="announce" role="status" aria-live="polite"></div>
+
+<dialog id="help-dialog" aria-label="How it works">
+  <div class="dlg-head">
+    <h2>how it works</h2>
+    <button class="btn" data-close>close</button>
+  </div>
+
+  <div class="help-list">
+    <div class="help-item">
+      <h3>ghost — race your best self</h3>
+      <p>
+        A <b>replay of your best run at these exact settings</b>: same mode, same length,
+        same options. Switch it on under the words and a thin bar above the text shows
+        how far <b>ahead or behind</b> that run you are, move by move. No best run for
+        these settings yet? Finish one test and the ghost starts racing you from the next.
+      </p>
+    </div>
+
+    <div class="help-item">
+      <h3>drill — practise what you actually miss</h3>
+      <p>
+        Press <b>drill</b> and the test is rebuilt from the words that contain the keys
+        you get wrong most often, worked out from your finished tests. It needs a few
+        tests first to have anything to go on. Drills are not scored against your
+        personal best.
+      </p>
+    </div>
+
+    <div class="help-item">
+      <h3>keys</h3>
+      <p>
+        <b>Tab</b> restarts with fresh words at any time, even before you begin.
+        <b>Shift+Tab</b> leaves the typing field for the buttons.
+        <b>Esc</b> closes dialogs and goes back from the results page.
+      </p>
+    </div>
+
+    <div class="help-item">
+      <h3>sound packs</h3>
+      <p>
+        Keystrokes are <b>generated in the browser</b>, never downloaded: pick Cherry MX
+        Blue, Topre, Typewriter, Lubed linear or Membrane in settings and press
+        <b>listen</b> to hear it. Space and enter get the heavier version of the same switch.
+      </p>
+    </div>
+
+    <div class="help-item">
+      <h3>reading the results</h3>
+      <p>
+        <b>wpm</b> is net speed with mistakes taken off, <b>raw</b> counts every character
+        typed, <b>acc</b> is correct keypresses, and <b>consistency</b> is how evenly paced
+        the run was — 100% means every word came at the same speed.
+      </p>
+    </div>
+  </div>
+</dialog>
 
 <script type="module" src="./app.js"></script>
 </body>

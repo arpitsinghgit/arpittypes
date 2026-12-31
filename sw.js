@@ -1,19 +1,32 @@
-/* ArpitTypes service worker — makes the app installable and fully offline.
+/* AruTypes service worker — makes the app installable and fully offline.
  *
- * Cache strategy note: JS is deliberately NOT precached into the shell cache.
- * If it were, a returning visitor would keep getting that exact copy forever,
- * because cache lookups return the oldest match. Instead:
- *   - the shell holds index.html, the manifest and the icons
- *   - JS/other same-origin assets are cached on first use and refreshed in the
- *     background (stale-while-revalidate), so deploys land on the next visit
+ * Strategy, and why it is shaped like this:
+ *
+ *   HTML + JS  -> network first, cache only as the offline fallback.
+ *   everything else (icons, fonts, manifest) -> cache first, refresh behind.
+ *
+ * An earlier version served JS stale-while-revalidate and HTML network-first.
+ * That is a recipe for a mismatched app: the first load after a deploy got the
+ * NEW index.html together with the OLD app.js from cache, so the page had
+ * buttons the script knew nothing about and ids the script expected but the
+ * markup no longer had. The UI then half-wired and looked broken.
+ *
+ * The whole app is a few dozen kilobytes, so always taking the network when it
+ * is available costs nothing and can never mix versions.
  *
  * Bump VERSION whenever the shell assets change.
  */
-const VERSION = 'v2.0.1';
+const VERSION = 'v2.3.0';
 const SHELL_CACHE = `arpittypes-shell-${VERSION}`;
 const RUNTIME_CACHE = `arpittypes-runtime-${VERSION}`;
 
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/assets/icon-192.png', '/assets/icon-512.png'];
+
+/** Code that must never be served stale: the app and everything it imports. */
+const isCode = (url) =>
+  url.pathname === '/' ||
+  url.pathname.endsWith('.html') ||
+  url.pathname.endsWith('.js');
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -48,24 +61,34 @@ self.addEventListener('fetch', (event) => {
   // Never intercept cross-origin requests (the Google font, for example).
   if (url.origin !== self.location.origin) return;
 
-  // Navigations: network first so a new deploy is picked up immediately,
-  // falling back to the cached shell when offline.
-  if (request.mode === 'navigate') {
+  const offlineFallback = () =>
+    caches.match('/index.html').then((hit) => hit ?? caches.match('/') ?? Response.error());
+
+  // Navigations and code: always ask the network first, so a deploy can never
+  // pair a new document with an old script.
+  if (request.mode === 'navigate' || isCode(url)) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => {
+              // navigations all collapse onto the shell document
+              cache.put(request.mode === 'navigate' ? '/index.html' : request, copy);
+            });
+          }
           return response;
         })
         .catch(() =>
-          caches.match('/index.html').then((hit) => hit ?? caches.match('/') ?? Response.error()),
+          request.mode === 'navigate'
+            ? offlineFallback()
+            : caches.match(request).then((hit) => hit ?? Response.error()),
         ),
     );
     return;
   }
 
-  // Static assets: serve from cache, refresh in the background.
+  // Static assets (icons, manifest, images): serve from cache, refresh behind.
   event.respondWith(
     caches.match(request).then((hit) => {
       if (hit) {

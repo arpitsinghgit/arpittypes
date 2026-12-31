@@ -50,9 +50,9 @@ function fakeContext() {
   );
 }
 
-async function bootApp(seed = {}) {
+async function bootApp(seed = {}, hash = '') {
   const dom = new JSDOM(html.replace(/<script[^>]*><\/script>/g, ''), {
-    url: 'https://arpittypes.test/',
+    url: `https://arpittypes.test/${hash}`,
     pretendToBeVisual: true,
   });
   const { window } = dom;
@@ -121,7 +121,7 @@ test('app boots and renders a full field of words', async () => {
   assert.ok(letters.length > words.length, 'words should be split into letters');
 
   assert.equal(window.document.querySelector('#hud').textContent.trim(), '30s');
-  assert.equal(window.document.querySelectorAll('#value-select .chip').length, 5);
+  assert.equal(window.document.querySelectorAll('#value-select .opt').length, 5);
 });
 
 test('config bar reflects the persisted defaults', async () => {
@@ -195,7 +195,7 @@ test('switching mode rebuilds the length buttons', async () => {
     new window.MouseEvent('click', { bubbles: true }),
   );
   assert.equal(doc.querySelector('#hud').textContent.trim(), '0 / 25');
-  assert.equal(doc.querySelectorAll('#value-select .chip').length, 5);
+  assert.equal(doc.querySelectorAll('#value-select .opt').length, 5);
   assert.equal(doc.querySelector('#mode-select [data-mode="words"]').getAttribute('aria-pressed'), 'true');
 });
 
@@ -218,8 +218,9 @@ test('a full words-mode run scores, persists and renders the results panel', asy
     press(window, ' ');
   }
 
-  assert.ok(doc.querySelector('#results').classList.contains('show'), 'results are shown');
-  assert.ok(doc.querySelector('#test-panel').hidden, 'test panel is hidden');
+  assert.equal(doc.querySelector('#results').hidden, false, 'results view is shown');
+  assert.equal(doc.querySelector('#test-panel').hidden, true, 'typing view is hidden');
+  assert.equal(window.location.hash, '#/results', 'results are addressable');
 
   const wpm = Number(doc.querySelector('#r-wpm').textContent);
   assert.ok(wpm > 0, `wpm should be positive, got ${wpm}`);
@@ -320,7 +321,7 @@ test('the keystroke that ends a run does not instantly restart it', async () => 
   }
 
   // The run finished on a space bar; results must survive that same event.
-  assert.ok(doc.querySelector('#results').classList.contains('show'));
+  assert.equal(doc.querySelector('#results').hidden, false);
   assert.equal(Number(doc.querySelector('#r-correct').textContent) > 0, true);
 });
 
@@ -339,12 +340,507 @@ test('a keypress on the results screen starts the next run', async () => {
     for (const ch of word) press(window, ch);
     press(window, ' ');
   }
-  assert.ok(doc.querySelector('#results').classList.contains('show'));
+  assert.equal(doc.querySelector('#results').hidden, false);
 
   doc.body.dispatchEvent(
     new window.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }),
   );
 
-  assert.ok(!doc.querySelector('#results').classList.contains('show'), 'results cleared');
-  assert.equal(doc.querySelector('#test-panel').hidden, false, 'test panel is back');
+  assert.equal(doc.querySelector('#results').hidden, true, 'results cleared');
+  assert.equal(doc.querySelector('#test-panel').hidden, false, 'typing view is back');
+  assert.equal(window.location.hash, '#/', 'url points back at the test');
+});
+
+/* -------------------------------------------------------------------------
+ * Regressions for the reported UX bugs
+ * ---------------------------------------------------------------------- */
+
+test('tab resets the words even when no run is in progress', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  const before = doc.querySelector('.word').textContent;
+
+  // Type a little, but not enough to matter, then press Tab.
+  press(window, 'q');
+  doc.querySelector('#capture').dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+  );
+
+  const after = doc.querySelector('.word').textContent;
+  assert.equal(doc.querySelector('#live-wpm').hidden, true, 'run was reset');
+  assert.ok(doc.querySelectorAll('.word').length > 20, 'a fresh field of words is present');
+  assert.ok(before && after, 'words are rendered before and after');
+});
+
+test('the ghost and focus buttons sit outside the focus overlay', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  // Structural guarantee: the overlay may only cover the words, never the
+  // controls row that holds these buttons.
+  const overlay = doc.querySelector('#focus-overlay');
+  const controls = doc.querySelector('.controls');
+  assert.ok(overlay.closest('.typing-wrap'), 'overlay lives inside the words block');
+  assert.equal(overlay.contains(controls), false, 'overlay does not contain the controls');
+  assert.equal(controls.contains(doc.querySelector('#ghost-btn')), true);
+  assert.equal(controls.contains(doc.querySelector('#focus-btn')), true);
+});
+
+test('the ghost button toggles in one click and persists', async () => {
+  const { window, store } = await bootApp();
+  const doc = window.document;
+  const btn = doc.querySelector('#ghost-btn');
+
+  assert.equal(btn.getAttribute('aria-pressed'), 'true');
+
+  btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  assert.equal(btn.getAttribute('aria-pressed'), 'false', 'ghost switched off in one click');
+  assert.equal(JSON.parse(store.get('at.settings.v1')).ghost, false, 'setting persisted');
+});
+
+test('the focus button toggles in one click and persists', async () => {
+  const { window, store } = await bootApp();
+  const doc = window.document;
+  const btn = doc.querySelector('#focus-btn');
+
+  assert.equal(btn.getAttribute('aria-pressed'), 'false');
+  btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  assert.equal(btn.getAttribute('aria-pressed'), 'true');
+  assert.equal(JSON.parse(store.get('at.settings.v1')).focus, true);
+  assert.ok(doc.body.classList.contains('focus-mode'));
+});
+
+test('ghost and focus are not duplicated in the settings dialog', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  assert.equal(doc.querySelector('#set-ghost'), null, 'no ghost switch in settings');
+  assert.equal(doc.querySelector('#set-focus'), null, 'no focus switch in settings');
+  // sound and live wpm still belong there
+  assert.ok(doc.querySelector('#set-sound'));
+  assert.ok(doc.querySelector('#set-live'));
+});
+
+test('results is a separate view with its own url and a back button', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  doc.querySelector('#mode-select [data-mode="words"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  doc.querySelector('#value-select [data-value="10"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  for (let w = 0; w < 10; w++) {
+    const word = doc.querySelectorAll('.word')[w].textContent;
+    for (const ch of word) press(window, ch);
+    press(window, ' ');
+  }
+
+  assert.equal(doc.querySelector('#results').hidden, false);
+  assert.equal(doc.querySelector('#test-panel').hidden, true);
+  assert.equal(window.location.hash, '#/results');
+
+  // The config row and the word field belong to the typing view only.
+  assert.equal(doc.querySelector('#test-panel').contains(doc.querySelector('#words')), true);
+
+  doc.querySelector('#back-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  assert.equal(doc.querySelector('#results').hidden, true, 'back returns to the test');
+  assert.equal(doc.querySelector('#test-panel').hidden, false);
+  assert.equal(window.location.hash, '#/');
+});
+
+test('back/forward navigation is reflected in the views', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  doc.querySelector('#mode-select [data-mode="words"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  doc.querySelector('#value-select [data-value="10"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  for (let w = 0; w < 10; w++) {
+    const word = doc.querySelectorAll('.word')[w].textContent;
+    for (const ch of word) press(window, ch);
+    press(window, ' ');
+  }
+  assert.equal(doc.querySelector('#results').hidden, false);
+
+  // Back to a typing-view entry: the app must react to the history event.
+  window.history.pushState({ view: 'test' }, '', '#/');
+  window.dispatchEvent(new window.PopStateEvent('popstate', { state: { view: 'test' } }));
+
+  assert.equal(doc.querySelector('#results').hidden, true, 'back returns to the typing view');
+  assert.equal(doc.querySelector('#test-panel').hidden, false);
+
+  // Forward again, and a deep link typed straight into the url bar.
+  window.dispatchEvent(new window.PopStateEvent('popstate', { state: { view: 'results' } }));
+  assert.equal(doc.querySelector('#results').hidden, false, 'forward shows the results again');
+});
+
+test('a deep link to #/results from a cold start falls back to the test', async () => {
+  const { window } = await bootApp({}, '#/results');
+  const doc = window.document;
+
+  assert.equal(doc.querySelector('#test-panel').hidden, false, 'no result yet, so typing wins');
+  assert.equal(doc.querySelector('#results').hidden, true);
+});
+
+/* -------------------------------------------------------------------------
+ * Run-dry / overlap regressions.
+ *
+ * jsdom has no layout, so these tests install a deterministic fake one:
+ * 10 words per row, 40px rows, 12px per letter. That is enough for the caret
+ * and scroll maths to be checked against row boundaries, which is exactly
+ * where the overlap came from.
+ * ---------------------------------------------------------------------- */
+
+const ROW_H = 40;
+const CHAR_W = 12;
+const PER_ROW = 10;
+
+function fakeLayout(window) {
+  const P = window.HTMLElement.prototype;
+  const define = (name, get) =>
+    Object.defineProperty(P, name, { configurable: true, get });
+
+  const wordOf = (el) => (el && el.closest ? el.closest('.word') : null);
+
+  const wordIndex = (word) => {
+    const parent = word.parentElement;
+    if (!parent) return 0;
+    return [...parent.querySelectorAll(':scope > .word')].indexOf(word);
+  };
+
+  define('offsetTop', function offsetTop() {
+    const word = this.classList?.contains('word') ? this : wordOf(this);
+    if (!word) return 0;
+    return Math.floor(wordIndex(word) / PER_ROW) * ROW_H;
+  });
+
+  define('offsetHeight', function offsetHeight() {
+    const isText = this.classList?.contains('word') || this.classList?.contains('letter');
+    return isText ? ROW_H : 0;
+  });
+
+  define('offsetLeft', function offsetLeft() {
+    const word = this.classList?.contains('word') ? this : wordOf(this);
+    if (!word) return 0;
+    const index = wordIndex(word);
+    const col = index % PER_ROW;
+    if (this.classList?.contains('word')) return col * 96;
+    const letters = [...this.parentElement.children];
+    return col * 96 + letters.indexOf(this) * CHAR_W;
+  });
+
+  define('offsetWidth', function offsetWidth() {
+    if (this.classList?.contains('letter')) return CHAR_W;
+    if (this.classList?.contains('word')) return this.children.length * CHAR_W;
+    return 0;
+  });
+
+  const wordsBox = window.document.querySelector('#words');
+  define.call(null, 'clientHeight', function clientHeight() {
+    return 3 * ROW_H;
+  });
+  return { wordsBox };
+}
+
+/** Type one whole word, correctly, then the space that advances. */
+function typeWord(window, index) {
+  const el = window.document.querySelectorAll('.word')[index];
+  if (!el) return false;
+  const text = [...el.querySelectorAll('.letter:not(.extra)')].map((l) => l.textContent).join('');
+  for (const ch of text) press(window, ch);
+  press(window, ' ');
+  return true;
+}
+
+test('a fast run never runs out of words and keeps them in order', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  fakeLayout(window);
+
+  // time mode, shortest setting: 50 words, but the clock is still running.
+  assert.equal(doc.querySelector('#mode-select [data-mode="time"]').getAttribute('aria-pressed'), 'true');
+
+  const before = doc.querySelectorAll('.word').length;
+
+  // Type well past the initially rendered queue.
+  for (let i = 0; i < before + 15; i++) {
+    assert.ok(typeWord(window, i), `word ${i} exists — the field never ran dry`);
+  }
+
+  const words = [...doc.querySelectorAll('.word')];
+  assert.ok(words.length > before, 'the queue was refilled while typing');
+
+  // Order is the queue order: element i must hold word i, with no gaps.
+  const typed = words.slice(0, before + 15);
+  for (let i = 0; i < typed.length; i++) {
+    const shown = [...typed[i].querySelectorAll('.letter:not(.extra)')].map((l) => l.textContent).join('');
+    assert.ok(shown.length > 0, `word ${i} has letters`);
+    assert.equal(typed[i].classList.contains('word'), true);
+  }
+
+  // Words are consumed strictly left to right: the first N carry marks, and
+  // nothing beyond N has been touched. If a refill ever landed in the wrong
+  // place, some earlier word would be untouched while a later one was typed.
+  const typedCount = before + 15;
+  const marked = (w) => w.querySelectorAll('.letter.ok, .letter.bad, .letter.extra').length > 0;
+  for (let i = 0; i < typedCount; i++) {
+    assert.equal(marked(words[i]), true, `word ${i} was typed in order`);
+  }
+  assert.equal(marked(words[typedCount]), false, 'nothing past the cursor was typed');
+});
+
+test('the active row is scrolled by whole rows, so lines cannot overlap', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  fakeLayout(window);
+
+  const wordsBox = doc.querySelector('#words');
+  assert.ok(
+    wordsBox.style.transform === '' || wordsBox.style.transform === 'translateY(0px)',
+    `no scroll before typing (got ${wordsBox.style.transform})`,
+  );
+
+  // Type until we are well into the third row.
+  for (let i = 0; i < PER_ROW * 2 + 4; i++) typeWord(window, i);
+
+  const m = /translateY\((-?[\d.]+)px\)/.exec(wordsBox.style.transform);
+  assert.ok(m, `words are translated: ${wordsBox.style.transform}`);
+
+  const shift = -parseFloat(m[1]);
+  assert.ok(shift > 0, 'the field has scrolled');
+
+  // The shift must be an exact multiple of the row height, and must place the
+  // active row in the middle: shift = rowTop - one row.
+  const rows = shift / ROW_H;
+  assert.ok(Number.isFinite(rows), 'shift is a whole number of rows');
+  assert.equal(shift % ROW_H, 0, `shift ${shift}px lands between rows`);
+  assert.ok(rows >= 1, 'at least one row scrolled');
+});
+
+test('the ghost bar never changes layout mid-run', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const race = doc.querySelector('#race');
+
+  // It must exist in the flow from the very first paint: no display:none,
+  // because that is what used to shove the words down on the first keystroke.
+  const inFlow = () => window.getComputedStyle(race).display !== 'none';
+
+  assert.equal(race.hasAttribute('hidden'), false, 'race bar is in the layout');
+  assert.equal(inFlow(), true, 'it occupies space from the first paint');
+  assert.equal(race.classList.contains('on'), false, 'but invisible until a run starts');
+
+  press(window, 'a'); // starts the run, which starts the 100ms tick
+  await new Promise((r) => setTimeout(r, 160)); // let updateGhost() run
+  assert.equal(inFlow(), true, 'still in the layout during a run');
+
+  press(window, 'Tab');
+  assert.equal(inFlow(), true, 'and after a reset');
+  assert.equal(race.classList.contains('on'), false);
+});
+
+test('the wordmark sits above the typing window', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  const mark = doc.querySelector('.wordmark');
+  assert.ok(mark, 'the wordmark exists');
+  assert.equal(mark.textContent.trim(), 'AruTypes');
+  assert.equal(mark.tagName, 'H1');
+
+  // above the options, which are above the words
+  const order = [...doc.querySelectorAll('#test-panel .wordmark, #test-panel #config, #test-panel #words')];
+  assert.deepEqual(order.map((n) => n.id || n.className), ['wordmark', 'config', 'words']);
+
+  // it is a heading, not a control: no button/link inside
+  assert.equal(mark.querySelector('button, a'), null);
+});
+
+test('the config row is above the words and the words above the controls', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const nodes = [...doc.querySelectorAll('#test-panel .config, #test-panel .hud, #test-panel .race, #test-panel .typing-wrap, #test-panel .controls')];
+  assert.deepEqual(
+    nodes.map((n) => n.className.split(' ')[0]),
+    ['config', 'hud', 'race', 'typing-wrap', 'controls'],
+  );
+});
+
+/** Extract the bodies of every @media block, brace-matched. */
+function mediaBlocks(source) {
+  const out = [];
+  let i = 0;
+  while ((i = source.indexOf('@media', i)) !== -1) {
+    const open = source.indexOf('{', i);
+    if (open === -1) break;
+    let depth = 0;
+    let j = open;
+    for (; j < source.length; j++) {
+      if (source[j] === '{') depth++;
+      else if (source[j] === '}' && --depth === 0) break;
+    }
+    out.push(source.slice(open + 1, j));
+    i = j;
+  }
+  return out;
+}
+
+test('no breakpoint changes how many rows the word field shows', async () => {
+  // The caret maths centres the active row in the visible box; a media query
+  // that shrinks the box would put the active row against the clip edge.
+  const blocks = mediaBlocks(html);
+  assert.ok(blocks.length >= 2, 'media blocks were found');
+  for (const block of blocks) {
+    assert.equal(
+      /#words\s*\{[^}]*height/.test(block),
+      false,
+      'a media query overrides the height of #words',
+    );
+  }
+});
+
+test('the seam where the queue is topped up reads as one paragraph', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  fakeLayout(window);
+
+  // punctuation makes the sentence state observable
+  doc.querySelector('#mod-select [data-mod="punct"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  doc.querySelector('#mode-select [data-mode="time"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+
+  const initial = doc.querySelectorAll('.word').length;
+  const words = () => [...doc.querySelectorAll('.word')].map((w) => w.textContent);
+
+  // A time run starts with 50 words and tops up at 30 left, so type past that.
+  for (let i = 0; i < 26; i++) typeWord(window, i);
+
+  const all = words();
+  assert.ok(all.length > initial, 'the queue grew past the initial batch');
+
+  const seamPrev = all[initial - 1];
+  const seamNext = all[initial];
+  const endsSentence = /[.?!]$/.test(seamPrev);
+
+  assert.equal(
+    /^[A-Z]/.test(seamNext),
+    endsSentence,
+    `"${seamPrev}" -> "${seamNext}": case must follow the sentence state at the seam`,
+  );
+});
+
+/* -------------------------------------------------------------------------
+ * Sound packs, the explanation line, help, and the spacing guard
+ * ---------------------------------------------------------------------- */
+
+/** The body of the first rule for `selector`. */
+function ruleBody(source, selector) {
+  const start = source.indexOf(`${selector} {`);
+  if (start === -1) return '';
+  const open = source.indexOf('{', start);
+  const close = source.indexOf('}', open);
+  return source.slice(open + 1, close);
+}
+
+test('the word field is spaced out and still exactly three rows', () => {
+  const body = ruleBody(html, '#words');
+
+  const lineHeight = parseFloat(/line-height:\s*([\d.]+)/.exec(body)?.[1] ?? '0');
+  const height = parseFloat(/height:\s*([\d.]+)em/.exec(body)?.[1] ?? '0');
+  const gap = parseFloat(/gap:\s*0\s*([\d.]+)em/.exec(body)?.[1] ?? '0');
+
+  assert.ok(lineHeight >= 2, `line-height ${lineHeight} is roomy`);
+  assert.ok(gap >= 0.9, `word gap ${gap}em is roomy`);
+  assert.ok(
+    Math.abs(height - lineHeight * 3) < 0.01,
+    `height ${height}em must equal three rows of ${lineHeight} (got ${lineHeight * 3})`,
+  );
+});
+
+test('the sound pack list is selectable and persisted', async () => {
+  const { SOUND_PACKS } = await import('../lib/audio.js');
+  const { window, store } = await bootApp();
+  const doc = window.document;
+  const select = doc.querySelector('#set-pack');
+
+  assert.ok(select, 'the settings dialog has a pack picker');
+  assert.equal(select.options.length, SOUND_PACKS.length, 'every pack is offered');
+  assert.equal(
+    [...select.options].map((o) => o.value).join(','),
+    SOUND_PACKS.map((p) => p.id).join(','),
+    'options come from the engine, in order',
+  );
+
+  select.value = 'topre';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+  assert.equal(JSON.parse(store.get('at.settings.v1')).soundPack, 'topre', 'choice persisted');
+  assert.match(doc.querySelector('#pack-hint').textContent, /Topre/);
+});
+
+test('the typing screen explains ghost and drill in plain words', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const help = doc.querySelector('#mode-help');
+
+  assert.ok(help, 'the explanation line exists');
+  assert.match(help.textContent, /ghost/i);
+  assert.match(help.textContent, /best run/i);
+  assert.equal(help.style.visibility, 'visible', 'visible when ghost is on');
+
+  // switching ghost off leaves nothing to explain, so the line goes away
+  doc.querySelector('#ghost-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(
+    help.style.visibility,
+    'hidden',
+    'hidden — but still holding its space — when no extra mode is active',
+  );
+
+  doc.querySelector('#ghost-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(help.style.visibility, 'visible', 'back again when ghost is on');
+});
+
+test('the help dialog says what ghost and drill do', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+
+  const help = doc.querySelector('#help-dialog');
+  assert.ok(help, 'there is a help dialog');
+
+  const text = help.textContent.replace(/\s+/g, ' ');
+  assert.match(text, /replay of your best run/i);
+  assert.match(text, /keys you get wrong most often/i);
+  assert.match(text, /not scored against your personal best/i, 'drills are not scored');
+
+  // and it opens from the top bar
+  doc.querySelector('#open-help').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(help.open, true);
+});
+
+test('the wordmark keeps its AruTypes casing', async () => {
+  const { window } = await bootApp();
+  const mark = window.document.querySelector('.wordmark');
+  assert.equal(mark.textContent, 'AruTypes');
+  assert.match(window.document.title, /AruTypes/);
+});
+
+test('long dialogs scroll, and the explanation line holds its space', () => {
+  const dialog = ruleBody(html, 'dialog');
+  assert.match(dialog, /overflow:\s*auto/, 'a dialog taller than the screen scrolls');
+  assert.match(dialog, /max-height:/, 'and is capped');
+
+  const help = ruleBody(html, '.mode-help');
+  assert.match(help, /min-height:/, 'the explanation line reserves its height');
 });
