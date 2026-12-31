@@ -124,7 +124,23 @@ test('production evicts a worker left over from an older build', async () => {
 });
 
 test('a first visit to production never reloads', async () => {
+  // on a genuine first visit no worker controls the page yet
   const { calls } = run({
+    hostname: 'arpittypes.vercel.app',
+    controller: null,
+    registrations: [],
+    storage: {},
+  });
+
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(calls.reloads, 0, 'nothing to evict on a first visit');
+  assert.deepEqual(calls.cachesDeleted, []);
+});
+
+test('a visitor carrying a worker from before this build is evicted once', async () => {
+  // build stamp not recorded yet, but a worker is already in charge: that
+  // worker belongs to an older build and is serving the older script
+  const { calls, storage } = run({
     hostname: 'arpittypes.vercel.app',
     controller: {},
     registrations: [registration()],
@@ -132,5 +148,7 @@ test('a first visit to production never reloads', async () => {
   });
 
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(calls.reloads, 0, 'nothing to evict on a first visit');
+  assert.ok(calls.cachesDeleted.length >= 1, 'old caches dropped');
+  assert.equal(calls.reloads, 1, 'reloaded onto this build');
+  assert.equal(storage['at.build'], BUILD, 'build recorded for next time');
 });

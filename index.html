@@ -13,7 +13,7 @@
  */
 (function () {
   var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
-  var BUILD = '2026-12-31T15:59Z';
+  var BUILD = '2026-12-31T16:04Z';
   var BUILD_KEY = 'at.build';
   var RELOAD_KEY = 'at.reloaded.' + BUILD;
 
@@ -62,7 +62,10 @@
     previous = localStorage.getItem(BUILD_KEY);
     localStorage.setItem(BUILD_KEY, BUILD);
   } catch (e) {}
-  if (previous !== null && previous !== BUILD && navigator.serviceWorker.controller) {
+  // Any worker already in charge at parse time was installed for an earlier
+  // visit, so if this document has never recorded a build (or a different one)
+  // that worker is serving an older script: drop it and reload once.
+  if (previous !== BUILD && navigator.serviceWorker.controller) {
     clearAll().then(reloadOnce).catch(function () {});
   }
 })();
@@ -994,7 +997,7 @@ select {
 
 <footer class="bar bottom">
   <div class="footer-left">
-    <span class="build" id="build">build 2026-12-31T15:59Z</span>
+    <span class="build" id="build">build 2026-12-31T16:04Z</span>
   </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close
