@@ -276,8 +276,8 @@ function resetTest() {
   el.config.style.opacity = '1';
   el.pbBadge.classList.remove('show');
   el.drillNote.hidden = !state.drillPool;
-  el.liveWpm.hidden = !settings.liveWpm;
-  el.liveAcc.hidden = !settings.liveWpm;
+  el.liveWpm.hidden = true; // revealed by startTest()
+  el.liveAcc.hidden = true;
   el.liveGhost.hidden = true;
   el.race.hidden = true;
   el.caps.style.opacity = '0';

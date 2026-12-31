@@ -101,6 +101,11 @@ Hosted on Vercel as a static site: `vercel.json` sets the legacy
 `/arpittypes.html` → `/` redirect, cache policy (JS and the service worker always
 revalidate; icons are immutable) and baseline security headers.
 
+The service worker shell is versioned: bump `VERSION` in `sw.js` when you change
+`index.html`, the manifest or the icons, otherwise returning visitors keep the
+cached shell. JS is intentionally *not* precached, so code changes land on the
+next visit without a version bump.
+
 Auto-deploy on push is not enabled: the Vercel GitHub app is not installed for
 this repository, so deployments are triggered through the Vercel project. Install
 the app on `arpitsinghgit/arpittypes` from the project's Git settings to finish
