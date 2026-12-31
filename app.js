@@ -129,6 +129,7 @@ const el = {
   packSelect: $('#set-pack'),
   packPreview: $('#pack-preview'),
   packHint: $('#pack-hint'),
+  verdict: $('#r-verdict'),
   toast: $('#toast'),
   announce: $('#announce'),
 };
@@ -173,6 +174,7 @@ function showView(name, { push = true } = {}) {
   }
 
   window.scrollTo({ top: 0, behavior: 'auto' });
+  syncFocusUi(); // the hint belongs to the test view only
 
   if (name === 'test') {
     measureLines();
@@ -805,7 +807,8 @@ function renderResults({ isPB, previous }) {
   $('#r-err').textContent = r.err;
   $('#r-time').textContent = `${Math.round(state.elapsedMs / 1000)}s`;
   $('#r-mode').textContent = r.modeLabel;
-  $('#r-wpm-sub').textContent = isPB ? '🏆 new personal best' : previous.wpm ? `pb ${previous.wpm} wpm` : 'net wpm';
+  // the badge already says "personal best"; this line is the comparison
+  $('#r-wpm-sub').textContent = previous.wpm ? `best ${previous.wpm} wpm` : 'first at these settings';
   $('#r-acc-sub').textContent = `${stats.correct}/${stats.correct + stats.incorrect + stats.extra + stats.missed} chars`;
   $('#r-err-sub').textContent = `${stats.incorrect} wrong · ${stats.missed} missed · ${stats.extra} extra`;
 
@@ -818,6 +821,26 @@ function renderResults({ isPB, previous }) {
   const rank = rankFor(r.wpm);
   el.rank.textContent = rank.label;
   el.pbBadge.classList.toggle('show', isPB);
+
+  // one sentence that says what the number means, instead of leaving the
+  // reader to compare a column of figures themselves
+  const prev = Number(previous?.wpm) || 0;
+  const done = history.filter((h) => Number.isFinite(h.wpm));
+  const avg = done.length ? Math.round(done.reduce((sum, h) => sum + h.wpm, 0) / done.length) : r.wpm;
+  const delta = r.wpm - avg;
+  let verdict;
+  if (isPB && prev > 0) {
+    verdict = `a personal best — ${r.wpm - prev} wpm faster than your last best at these settings`;
+  } else if (isPB) {
+    verdict = 'first run at these settings — that is the number to beat from now on';
+  } else if (prev > 0) {
+    verdict = `${Math.max(0, prev - r.wpm)} wpm off your best of ${prev} at these settings`;
+  } else if (delta === 0) {
+    verdict = `right on your average of ${avg} wpm`;
+  } else {
+    verdict = `${Math.abs(delta)} wpm ${delta > 0 ? 'over' : 'under'} your average of ${avg}`;
+  }
+  if (el.verdict) el.verdict.textContent = verdict;
 
   $('#ghost-legend').hidden = !(previous.curve && previous.curve.length);
   state.lastGhostSamples = previous.samples ?? [];
@@ -1028,36 +1051,60 @@ function announce(message) {
   el.announce.textContent = message;
 }
 
+/**
+ * The "click here or press any key to focus" overlay.
+ *
+ * It used to be decided by a deferred blur callback that guessed where focus
+ * had gone. #capture lives outside #test-panel, so the guess said "focus left
+ * the panel" and re-added the class *after* the field had already been
+ * refocused — the hint then sat over the words while typing worked perfectly,
+ * and nothing ever cleared it. So: never infer. Recompute from the truth.
+ */
+function fieldFocused() {
+  const active = document.activeElement;
+  return active === el.capture || (active && active.id === 'capture');
+}
+
+function syncFocusUi() {
+  const dialogOpen = Boolean(document.querySelector('dialog[open]'));
+  const shouldShow =
+    !dialogOpen &&
+    !el.viewTest.hidden &&
+    !state.isActive &&
+    !state.isFinished &&
+    !fieldFocused();
+  document.body.classList.toggle('blurred', shouldShow);
+  return shouldShow;
+}
+
 function wire() {
   // capture
   on(el.capture, 'keydown', onKeydown);
   on(el.capture, 'input', onCaptureInput);
-  on(el.capture, 'focus', () => document.body.classList.remove('blurred'));
+  on(el.capture, 'focus', () => syncFocusUi());
   on(el.capture, 'blur', () => {
-    // Defer: the new focus target is not known yet at blur time. Clicking a
-    // control inside the test area must NOT raise the focus overlay, which is
-    // what used to swallow clicks on the ghost/focus buttons.
+    // Defer one tick so the new focus target is known, then decide from the
+    // real state instead of assuming focus went somewhere it did not.
     setTimeout(() => {
-      if (document.querySelector('dialog[open]') || state.isFinished) return;
+      if (document.querySelector('dialog[open]')) return;
 
       const active = document.activeElement;
-      const lost =
-        !active || active === document.body || active === document.documentElement;
+      const lost = !active || active === document.body || active === document.documentElement;
 
-      // Mid-run the field should own the keyboard. If focus simply vanished
-      // (an element was removed, the window lost it), take it back rather than
-      // stopping the test with a "click here to focus" overlay.
+      // Mid-run the field owns the keyboard: take focus back rather than
+      // stopping the test under a "click here to focus" overlay.
       if (state.isActive && lost) {
         el.capture.focus({ preventScroll: true });
         return;
       }
-
-      // A deliberate click on another control must not raise the overlay,
-      // which is what used to swallow clicks on the ghost/focus buttons.
-      const insidePanel = active && active.closest && active.closest('#test-panel');
-      if (!insidePanel && !el.viewTest.hidden) document.body.classList.add('blurred');
+      syncFocusUi();
     }, 0);
   });
+
+  // Anything that changes what the field should be doing re-checks the hint:
+  // starting, finishing, leaving for the results page, or returning to the tab.
+  window.addEventListener('focus', () => syncFocusUi());
+  document.addEventListener('visibilitychange', () => syncFocusUi());
 
   let reMeasure = 0;
   const scheduleMeasure = () => {
@@ -1089,6 +1136,9 @@ function wire() {
     if (document.querySelector('dialog[open]')) return;
     // The capture handler already dealt with this one (this event is bubbling).
     if (e.defaultPrevented) return;
+    // A keystroke proves the keyboard is here: drop the hint immediately.
+    if (document.body.classList.contains('blurred')) syncFocusUi();
+
     // An open dropdown is navigating itself; leave its keys alone.
     const openMenu = document.querySelector('.picker[data-open="true"]');
     if (openMenu && e.target && typeof openMenu.contains === 'function' && openMenu.contains(e.target)) return;

@@ -13,7 +13,7 @@
  */
 (function () {
   var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
-  var BUILD = '2026-12-31T16:25Z';
+  var BUILD = '2026-12-31T16:47Z';
   var BUILD_KEY = 'at.build';
   var RELOAD_KEY = 'at.reloaded.' + BUILD;
 
@@ -108,7 +108,15 @@
   --extra: #b8354f;
   --good: #4ade80;
   --surface: rgba(255, 255, 255, 0.025);
-  --font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* three voices, none of them downloaded: data, interface, and display.
+     mono stays on the words and every figure; sans carries the chrome; the
+     serif is only for the score, which is the one thing worth setting large. */
+  --font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: var(--font);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua',
+    Georgia, ui-serif, serif;
   --max: 1080px;
 }
 
@@ -154,7 +162,7 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  font-family: var(--font);
+  font-family: var(--font-sans);
   color: var(--fg);
   background:
     radial-gradient(900px 520px at 18% -8%, var(--bg-glow-1), transparent 62%),
@@ -278,6 +286,22 @@ kbd {
 }
 
 /* ---------------------------------------------------------------- wordmark */
+/* everything that has to line up or read as data stays monospaced */
+#words,
+.wordmark,
+.hud,
+.timer,
+.stat .v,
+.breakdown b,
+td,
+kbd,
+.chip,
+.build,
+.key,
+code {
+  font-family: var(--font-mono);
+}
+
 .wordmark {
   margin: 0 0 2.1rem;
   align-self: center;
@@ -477,15 +501,41 @@ kbd {
   align-items: center;
   justify-content: center;
   text-align: center;
-  color: var(--dim);
-  font-size: 0.8rem;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.22s ease;
   z-index: 2;
 }
 .blurred .focus-overlay { opacity: 1; pointer-events: auto; cursor: pointer; }
-.blurred #words { filter: blur(3.5px); opacity: 0.75; }
+.blurred #words { filter: blur(2px); opacity: 0.55; }
+
+.focus-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 1.1rem 0.6rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--fg);
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  transform: translateY(4px) scale(0.98);
+  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.2s ease;
+}
+.blurred .focus-hint { transform: none; }
+.focus-overlay:hover .focus-hint { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.focus-hint svg { width: 17px; height: 17px; color: var(--accent); flex: none; }
+.focus-hint kbd {
+  font-size: 0.68rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--dim);
+}
 
 /* ---------------------------------------------------------------- controls */
 .controls {
@@ -535,87 +585,173 @@ body.focus-mode.typing .wordmark { opacity: 0.1; }
   flex-wrap: wrap;
 }
 
-.res-hero { display: flex; align-items: flex-end; gap: 1.1rem; flex-wrap: wrap; }
+/* ------------------------------------------------------------- scorecard */
+/* The result is the one screen worth setting like a page: a serif score, a
+   sentence that says what it means, then quiet figures underneath. */
+.res-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: end;
+  gap: 1rem 2.4rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+/* a soft light behind the number, so it sits in the page rather than on it */
+.res-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(72% 150% at 8% 62%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+.res-score { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 0.9rem; }
 
 .wpm-big {
-  font-size: clamp(4rem, 13vw, 7rem);
-  font-weight: 800;
-  line-height: 0.82;
-  letter-spacing: -0.03em;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-display);
+  font-size: clamp(4.4rem, 15vw, 8rem);
+  font-weight: 400;
+  line-height: 0.76;
+  letter-spacing: -0.025em;
+  font-variant-numeric: lining-nums tabular-nums;
+  background-image: linear-gradient(155deg, var(--fg) 12%, var(--accent) 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@media (forced-colors: active) {
+  .wpm-big { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; }
+}
+/* the terminal theme stays a terminal: no serif in a monospace world */
+[data-theme="hacker"] .wpm-big {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  font-size: clamp(4rem, 13.5vw, 7rem);
 }
 
-.wpm-unit { font-size: 0.9rem; color: var(--dim); letter-spacing: 0.18em; text-transform: uppercase; padding-bottom: 0.6rem; }
-
-.res-tags { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-top: 1.1rem; }
-
-.rank-tag {
-  font-size: 0.66rem;
+.wpm-unit {
+  font-family: var(--font-sans);
+  font-size: 0.7rem;
+  color: var(--dim);
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0.24rem 0.66rem;
+  padding-bottom: 0.8rem;
+  max-width: 6rem;
+  line-height: 1.35;
 }
+
+.res-verdict {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding-bottom: 0.5rem;
+}
+
+.verdict {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.55;
+  letter-spacing: 0.005em;
+  color: var(--fg);
+  max-width: 40ch;
+}
+
+.res-tags { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+.rank-tag,
+.pb-tag {
+  font-family: var(--font-sans);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 0.26rem 0.7rem;
+  white-space: nowrap;
+}
+
+.rank-tag { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
 
 .pb-tag {
   display: none;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   background: var(--accent);
   color: var(--accent-ink);
-  border-radius: 999px;
-  padding: 0.24rem 0.66rem;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .pb-tag.show { display: inline-block; }
 
+/* figures: one band, hairline dividers, no boxes */
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 1.6rem 1.4rem;
-  margin: 2.6rem 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 1.5rem 0 1.3rem;
+  border-bottom: 1px solid var(--line);
 }
+
+.stat { padding: 0 1.15rem; border-left: 1px solid var(--line); }
+.stat:first-child { padding-left: 0; border-left: 0; }
+.stat:last-child { padding-right: 0; }
 
 .stat .k {
-  font-size: 0.62rem;
-  letter-spacing: 0.18em;
+  font-size: 0.6rem;
+  letter-spacing: 0.17em;
   text-transform: uppercase;
   color: var(--dim);
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.5rem;
 }
 .stat .v {
-  font-size: 1.65rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 600;
   line-height: 1;
+  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
+  color: var(--fg);
 }
-.stat .sub { font-size: 0.66rem; color: var(--dimmer); margin-top: 0.4rem; }
+.stat .sub { font-family: var(--font-sans); font-size: 0.66rem; color: var(--dimmer); margin-top: 0.5rem; line-height: 1.4; }
 .stat.err .v { color: var(--bad); }
 
-.breakdown {
-  margin: 2rem 0 0;
-  font-size: 0.72rem;
+.breakdown { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 1.5rem 0 0; }
+.breakdown > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.32rem 0.62rem;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.7rem;
   color: var(--dim);
-  display: flex;
-  gap: 1.3rem;
-  flex-wrap: wrap;
 }
-.breakdown b { color: var(--fg); font-weight: 700; }
+.breakdown b { color: var(--fg); font-weight: 600; font-size: 0.8rem; }
 .breakdown .c-ok b { color: var(--good); }
 .breakdown .c-bad b { color: var(--bad); }
 
 .section { margin-top: 3rem; }
 
 .section-label {
-  font-size: 0.62rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.63rem;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--dim);
-  margin-bottom: 0.9rem;
+  margin-bottom: 1rem;
+}
+.section-label::before {
+  content: '';
+  width: 1.15rem;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.85;
+  flex: none;
 }
 
 canvas { display: block; width: 100%; }
@@ -625,28 +761,32 @@ canvas { display: block; width: 100%; }
 /* ------------------------------------------------------------------- table */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; min-width: 420px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.78rem; min-width: 420px; }
 
 th {
   text-align: left;
-  font-size: 0.6rem;
-  letter-spacing: 0.16em;
+  font-size: 0.57rem;
+  letter-spacing: 0.17em;
   text-transform: uppercase;
   color: var(--dim);
-  font-weight: 500;
-  padding: 0 0.55rem 0.6rem 0;
+  font-weight: 600;
+  padding: 0 0.55rem 0.65rem 0;
   border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
 td {
-  padding: 0.62rem 0.55rem 0.62rem 0;
+  padding: 0.7rem 0.55rem 0.7rem 0;
   border-bottom: 1px solid var(--line);
   color: var(--dim);
   font-variant-numeric: tabular-nums;
+  transition: background-color 0.14s ease;
 }
-td.wpm { color: var(--fg); font-weight: 700; }
+tbody tr:hover td { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
+td.wpm { color: var(--fg); font-weight: 700; font-size: 0.84rem; }
 td.err { color: var(--bad); }
 tr:last-child td { border-bottom: 0; }
 tr.fresh td { color: var(--fg); }
+tr.fresh td:first-child { box-shadow: inset 2px 0 0 var(--accent); padding-left: 0.5rem; color: var(--accent); }
 
 .del {
   border: 0;
@@ -660,7 +800,7 @@ tr.fresh td { color: var(--fg); }
 }
 .del:hover { color: var(--bad); }
 
-.empty { color: var(--dim); font-size: 0.76rem; padding: 0.6rem 0; }
+.empty { color: var(--dim); font-size: 0.8rem; padding: 0.9rem 0; line-height: 1.6; }
 
 /* -------------------------------------------------------------------- help */
 /* ------------------------------------------------------------------- help */
@@ -803,6 +943,7 @@ tr.fresh td { color: var(--fg); }
 
 /* ----------------------------------------------------------------- dialogs */
 dialog {
+  font-family: var(--font-sans);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 96%, white);
   color: var(--fg);
@@ -1042,8 +1183,14 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
   .hud-right { font-size: 0.74rem; gap: 0.8rem; }
   .controls { margin-top: 1.2rem; font-size: 0.76rem; }
   .controls-left { gap: 0.9rem; }
-  .stat-row { grid-template-columns: repeat(2, 1fr); gap: 1.3rem; }
+  .res-hero { grid-template-columns: 1fr; gap: 1rem; }
+  .res-score { align-items: baseline; }
+  .wpm-unit { padding-bottom: 0; max-width: none; }
+  .wpm-unit br { display: none; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); gap: 1.4rem 0; }
+  .stat { padding: 0; border-left: 0; }
   .stat .v { font-size: 1.35rem; }
+  .verdict { font-size: 0.92rem; }
   .wpm-big { font-size: clamp(3.4rem, 22vw, 5rem); }
   dialog { padding: 1.1rem; }
   .key { font-size: 0.6rem; border-radius: 5px; }
@@ -1128,7 +1275,15 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
     <div class="typing-wrap">
       <div id="words"><div id="caret" class="idle"></div></div>
       <div class="focus-overlay" id="focus-overlay">
-        <div>click here or press any key to focus</div>
+        <span class="focus-hint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="6.5" width="19" height="11" rx="2"/>
+            <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01M8.5 16.8h7"/>
+          </svg>
+          press any key to start
+          <kbd>or click here</kbd>
+        </span>
       </div>
     </div>
 
@@ -1159,14 +1314,18 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
     </div>
 
     <div class="res-hero">
-      <div class="wpm-big" id="r-wpm">0</div>
-      <div class="wpm-unit">wpm</div>
-    </div>
-
-    <div class="res-tags">
-      <span class="pb-tag" id="pb-badge">⚡ personal best</span>
-      <span class="rank-tag" id="rank">—</span>
-      <span class="rank-tag" id="r-wpm-sub" style="color:var(--dim);border-color:transparent;padding-left:0">net</span>
+      <div class="res-score">
+        <div class="wpm-big" id="r-wpm">0</div>
+        <div class="wpm-unit">words per<br>minute</div>
+      </div>
+      <div class="res-verdict">
+        <p class="verdict" id="r-verdict">—</p>
+        <div class="res-tags">
+          <span class="pb-tag" id="pb-badge">personal best</span>
+          <span class="rank-tag" id="rank">—</span>
+          <span class="rank-tag" id="r-wpm-sub">net</span>
+        </div>
+      </div>
     </div>
 
     <div class="stat-row">
@@ -1207,7 +1366,7 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 
 <footer class="bar bottom">
   <div class="footer-left">
-    <span class="build" id="build">build 2026-12-31T16:25Z</span>
+    <span class="build" id="build">build 2026-12-31T16:47Z</span>
   </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close
