@@ -30,11 +30,28 @@ import {
 } from './lib/storage.js';
 
 import { drawWpmChart, drawTrendChart, readThemeColors } from './lib/chart.js';
-import { Sfx } from './lib/audio.js';
+import { Sfx, SOUND_PACKS } from './lib/audio.js';
 import { shareResult } from './lib/share.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+/**
+ * Bind a listener, but never let one missing element take the whole app down.
+ *
+ * A single null lookup used to abort the rest of the wiring, so every control
+ * declared after it went dead: no dialogs, no sound picker, no help. A missing
+ * node should cost exactly one feature — loudly, in the console.
+ */
+function on(target, type, handler, opts) {
+  const node = typeof target === 'string' ? $(target) : target;
+  if (!node) {
+    console.warn(`[arutypes] cannot bind "${type}": no element for`, target);
+    return null;
+  }
+  node.addEventListener(type, handler, opts);
+  return node;
+}
 
 const KEYBOARD_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 const MAX_EXTRA = 10;
@@ -44,6 +61,8 @@ const MAX_EXTRA = 10;
 const settings = loadSettings();
 const sfx = new Sfx();
 sfx.setEnabled(settings.sound);
+// store the resolved pack id so an unknown/removed id cannot linger
+settings.soundPack = sfx.setPack(settings.soundPack);
 
 let history = loadHistory();
 
@@ -70,7 +89,7 @@ const state = {
   stats: { correct: 0, incorrect: 0, extra: 0, missed: 0, typed: 0 },
   samples: [],
   inst: [],
-  scrollLines: 0,
+  scrollY: 0,
   lineHeight: 0,
   firstTop: 0,
 
@@ -94,16 +113,20 @@ const el = {
   raceFill: $('#race-fill'),
   raceGhost: $('#race-ghost'),
   caps: $('#caps'),
-  testPanel: $('#test-panel'),
-  results: $('#results'),
+  viewTest: $('#test-panel'),
+  viewResults: $('#results'),
+  backBtn: $('#back-btn'),
   config: $('#config'),
   pbBadge: $('#pb-badge'),
   rank: $('#rank'),
-  drillNote: $('#drill-note'),
+  modeHelp: $('#mode-help'),
   ghostBtn: $('#ghost-btn'),
   focusBtn: $('#focus-btn'),
   themeSelect: $('#theme-select'),
   themeSelect2: $('#theme-select-2'),
+  packSelect: $('#set-pack'),
+  packPreview: $('#pack-preview'),
+  packHint: $('#pack-hint'),
   toast: $('#toast'),
   announce: $('#announce'),
 };
@@ -115,6 +138,47 @@ function flash(message) {
   el.toast.classList.add('show');
   clearTimeout(flash._t);
   flash._t = setTimeout(() => el.toast.classList.remove('show'), 1900);
+}
+
+/* ------------------------------------------------------------ view router */
+
+const VIEW_HASH = { test: '#/', results: '#/results' };
+let booting = true;
+
+function currentView() {
+  return window.location.hash === VIEW_HASH.results ? 'results' : 'test';
+}
+
+/**
+ * The typing view and the results view are separate screens, not sections of
+ * one page. They are display-swapped and mirrored into the URL, so the browser
+ * back button behaves.
+ */
+function showView(name, { push = true } = {}) {
+  if (name === 'results' && !state.lastResult) name = 'test';
+
+  el.viewTest.hidden = name !== 'test';
+  el.viewResults.hidden = name !== 'results';
+  document.body.dataset.view = name;
+
+  const node = name === 'results' ? el.viewResults : el.viewTest;
+  node.classList.remove('enter');
+  void node.offsetWidth; // restart the entrance animation
+  node.classList.add('enter');
+
+  if (push && !booting && window.location.hash !== VIEW_HASH[name]) {
+    window.history.pushState({ view: name }, '', VIEW_HASH[name]);
+  }
+
+  window.scrollTo({ top: 0, behavior: 'auto' });
+
+  if (name === 'test') {
+    measureLines();
+    updateCaret();
+    if (!document.querySelector('dialog[open]')) el.capture.focus({ preventScroll: true });
+  } else {
+    el.capture.blur();
+  }
 }
 
 const currentWord = () => state.words[state.wordIdx];
@@ -159,31 +223,90 @@ function appendWords(list) {
   el.words.appendChild(frag);
 }
 
-function makeWords(count) {
+function makeWords(count, continueFrom = null) {
   const pool = state.drillPool ?? CORPUS;
   return buildWords(count, {
     punct: state.drillPool ? false : state.punct,
     numbers: state.drillPool ? false : state.numbers,
     caseMode: state.drillPool ? 'lower' : state.caseMode,
     pool,
+    continueFrom,
   });
 }
 
-/** Keep enough words queued so a fast typist never runs dry. */
+/**
+ * Keep enough words queued that the field can never run dry.
+ *
+ * This used to bail out for drills and for non-time modes, and was only called
+ * when a space was typed. A fast typist (or anyone on a drill) could reach the
+ * end of the queue: currentWord()/currentEl() then returned undefined, typing
+ * silently stopped and the timer ran down on a frozen field. Words mode is the
+ * only mode that is *meant* to end on a word count, so it is the only bail-out.
+ */
 function ensureBuffer() {
-  if (state.drillPool) return;
-  if (state.mode !== 'time') return;
-  if (state.words.length - state.wordIdx > 25) return;
-  appendWords(makeWords(state.bufferSize));
+  if (state.mode === 'words') return;
+  if (state.words.length - state.wordIdx > 30) return;
+  // Continue the paragraph rather than starting a fresh one at the seam.
+  appendWords(makeWords(state.bufferSize, state.words[state.words.length - 1] ?? null));
+  measureLines();
 }
 
 function measureLines() {
   const style = getComputedStyle(el.words);
-  state.lineHeight = parseFloat(style.lineHeight) || 32;
+  state.lineHeight = parseFloat(style.lineHeight) || 0;
   state.firstTop = state.wordEls[0] ? state.wordEls[0].offsetTop : 0;
 }
 
 /* ------------------------------------------------------------------- setup */
+
+/**
+ * Offline support belongs to the deployed site, not to preview or dev hosts.
+ *
+ * A service worker in front of a page that is still being edited is exactly how
+ * you end up serving a new index.html together with yesterday's app.js. On
+ * those hosts the worker is not registered, and any old one is unregistered.
+ */
+const PREVIEW_HOST = /(^|\.)e2b\.app$/;
+
+function setupServiceWorker() {
+  if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') return;
+
+  const host = window.location.hostname;
+  const isDev =
+    host === 'localhost' || host === '127.0.0.1' || host === '' || PREVIEW_HOST.test(host);
+
+  if (isDev) {
+    Promise.resolve(navigator.serviceWorker.getRegistrations?.())
+      .then((regs) => (regs ?? []).forEach((reg) => reg.unregister()))
+      .catch(() => {});
+    return;
+  }
+
+  // A worker was already in charge, so a new one taking over means this page
+  // was loaded with the previous build. Reload once so the document and the
+  // script always come from the same version.
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+
+  navigator.serviceWorker
+    // updateViaCache: never let the worker script itself come from HTTP cache
+    .register('./sw.js', { updateViaCache: 'none' })
+    .then((reg) => reg.update())
+    .catch(() => {}); // blocked or offline; the app still works
+}
+
+/** Keep the settings hint honest about what is currently audible. */
+function updatePackHint() {
+  if (!el.packHint) return;
+  const pack = SOUND_PACKS.find((p) => p.id === sfx.packId) ?? SOUND_PACKS[0];
+  el.packHint.textContent = `${pack.label} — ${pack.hint}${settings.sound ? '' : ' · sound is off'}`;
+  if (el.packSelect) el.packSelect.value = sfx.packId;
+}
 
 function applyTheme(name) {
   document.documentElement.dataset.theme = name;
@@ -202,7 +325,7 @@ function buildValueButtons() {
   container.innerHTML = '';
   for (const value of MODES[state.mode]) {
     const b = document.createElement('button');
-    b.className = 'chip';
+    b.className = 'opt';
     b.textContent = String(value);
     b.dataset.value = String(value);
     b.setAttribute('aria-pressed', String(state.amount === value));
@@ -229,13 +352,13 @@ function persistConfig() {
 }
 
 function syncConfigUi() {
-  $$('#case-select .chip').forEach((b) =>
+  $$('#case-select .opt').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.case === state.caseMode)));
-  $$('#mode-select .chip').forEach((b) =>
+  $$('#mode-select .opt').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
   $('#mod-select [data-mod="punct"]').setAttribute('aria-pressed', String(state.punct));
   $('#mod-select [data-mod="numbers"]').setAttribute('aria-pressed', String(state.numbers));
-  $$('#value-select .chip').forEach((b) =>
+  $$('#value-select .opt').forEach((b) =>
     b.setAttribute('aria-pressed', String(Number(b.dataset.value) === state.amount)));
 }
 
@@ -256,10 +379,10 @@ function resetTest() {
   state.wordIdx = 0;
   state.charIdx = 0;
   state.missedPerWord = {};
-  state.scrollLines = 0;
   state.words = [];
   state.wordEls = [];
   state.keyBuffer = {};
+  state.scrollY = 0;
 
   el.words.querySelectorAll('.word').forEach((w) => w.remove());
   el.words.style.transform = 'translateY(0px)';
@@ -271,15 +394,14 @@ function resetTest() {
       : 50;
   appendWords(makeWords(count));
 
-  el.results.classList.remove('show');
-  el.testPanel.hidden = false;
+  showView('test');
   el.config.style.opacity = '1';
   el.pbBadge.classList.remove('show');
-  el.drillNote.hidden = !state.drillPool;
+  updateModeHelp();
   el.liveWpm.hidden = true; // revealed by startTest()
   el.liveAcc.hidden = true;
   el.liveGhost.hidden = true;
-  el.race.hidden = true;
+  el.race.classList.remove('on');
   el.caps.style.opacity = '0';
   document.body.classList.remove('typing', 'blurred');
 
@@ -288,6 +410,7 @@ function resetTest() {
   if (!state.ghost?.curve?.length) state.ghost = null;
 
   updateHud();
+  updateModeHelp();
   el.capture.value = '';
   measureLines();
   updateCaret();
@@ -304,7 +427,8 @@ function startTest() {
     el.liveWpm.hidden = false;
     el.liveAcc.hidden = false;
   }
-  if (settings.focus) document.body.classList.add('typing');
+  // Always set: focus mode can be toggled on and off mid-run.
+  document.body.classList.add('typing');
 
   state.timer = setInterval(tick, 100);
 }
@@ -324,6 +448,7 @@ function tick() {
     el.hud.textContent = `${Math.ceil(remaining / 1000)}s`;
   }
 
+  ensureBuffer();
   updateLive(elapsed);
   updateGhost(elapsed / 1000);
 }
@@ -341,7 +466,7 @@ function updateLive(elapsed) {
 
 function updateGhost(elapsedSec) {
   if (!settings.ghost || !state.ghost?.curve?.length) {
-    el.race.hidden = true;
+    el.race.classList.remove('on');
     el.liveGhost.hidden = true;
     return;
   }
@@ -350,7 +475,7 @@ function updateGhost(elapsedSec) {
   const mine = Math.min(100, (state.stats.correct / total) * 100);
   const theirs = Math.min(100, (ghostChars / total) * 100);
 
-  el.race.hidden = false;
+  el.race.classList.add('on');
   el.liveGhost.hidden = false;
   el.raceFill.style.width = `${mine}%`;
   el.raceGhost.style.left = `${theirs}%`;
@@ -422,9 +547,7 @@ function endTest() {
   announce(
     `Test complete. ${wpm} words per minute, ${acc} percent accuracy, ${cons} percent consistency.`,
   );
-  el.testPanel.hidden = true;
-  el.results.classList.add('show');
-  el.results.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  showView('results');
 }
 
 /* ------------------------------------------------------------------- input */
@@ -435,7 +558,11 @@ function typeChar(ch) {
 
   const word = currentWord();
   const node = currentEl();
-  if (!word || !node) return;
+  if (!word || !node) {
+    // Never leave the field dead: top up and retry on the next keystroke.
+    ensureBuffer();
+    return;
+  }
 
   const letters = node.querySelectorAll('.letter:not(.extra)');
   state.stats.typed += 1;
@@ -489,6 +616,7 @@ function typeSpace() {
   state.wordIdx += 1;
   state.charIdx = 0;
   state.stats.typed += 1;
+  if (settings.sound) sfx.key('space');
 
   if (state.mode === 'words') {
     el.hud.textContent = `${state.wordIdx} / ${state.amount}`;
@@ -567,11 +695,27 @@ function updateCaret() {
 
   el.caret.style.transform = `translate(${x}px, ${y + 4}px)`;
 
-  const lineIdx = Math.round((y - state.firstTop) / state.lineHeight);
-  const target = Math.max(0, lineIdx - 1);
-  if (target !== state.scrollLines) {
-    state.scrollLines = target;
-    el.words.style.transform = `translateY(-${target * state.lineHeight}px)`;
+  /*
+   * Scroll by measuring the row the caret is actually on.
+   *
+   * The old code multiplied a reset-time `lineHeight` by a row index derived
+   * from `offsetTop`. Every extra line added another chance for that rounding
+   * to disagree with the real layout, and once the queue grew (or the font
+   * swapped) whole rows landed between clip boundaries and overlapped each
+   * other. `offsetTop` and `offsetHeight` come from the same layout pass, so
+   * the shift can never drift: the active row is always the second of three.
+   */
+  const rowH = node.offsetHeight || state.lineHeight || 0;
+  const rowTop = node.offsetTop || 0;
+  // Whatever the css decides, keep the active row in the middle of the box.
+  const rows = rowH
+    ? Math.max(1, Math.round((el.words.clientHeight || rowH * 3) / rowH))
+    : 3;
+  const keepRow = Math.max(0, Math.floor((rows - 1) / 2));
+  const shift = rowH ? Math.max(0, rowTop - keepRow * rowH) : 0;
+  if (shift !== state.scrollY) {
+    state.scrollY = shift;
+    el.words.style.transform = `translateY(${-shift}px)`;
   }
 }
 
@@ -586,12 +730,9 @@ function onKeydown(e) {
     return;
   }
   if (e.key === 'Tab') {
-    // Only steal Tab while a run is in progress, so keyboard users can still
-    // reach the rest of the interface when idle.
-    if (state.isActive) {
-      e.preventDefault();
-      resetTest();
-    }
+    if (e.shiftKey) return; // shift+tab is how you leave the field
+    e.preventDefault();
+    resetTest();
     return;
   }
   if (e.key === 'Escape') {
@@ -835,26 +976,96 @@ function startDrill() {
   flash('drill mode — weak keys targeted');
 }
 
+/**
+ * One plain-language line saying what the non-obvious modes are currently doing.
+ * Ghost and drill are the two things people ask about, so they explain
+ * themselves in the interface rather than in a doc somewhere.
+ */
+function updateModeHelp() {
+  if (!el.modeHelp) return;
+  const bits = [];
+
+  if (state.drillPool) {
+    bits.push(
+      '<b>drill</b>: these words are built from the keys you miss most — not scored against your best',
+    );
+  }
+
+  // Drills never race a ghost, so do not promise one there.
+  if (settings.ghost && !state.drillPool) {
+    bits.push(
+      state.ghost
+        ? `<b>ghost</b>: your best run here (${state.ghost.wpm} wpm) racing you live`
+        : '<b>ghost</b>: finish a test to set a best run, then it races you',
+    );
+  }
+
+  el.modeHelp.innerHTML = bits.join('<br>');
+  // Reserve the space instead of removing the box: toggling a mode must not
+  // shift the words you are looking at.
+  el.modeHelp.style.visibility = bits.length ? 'visible' : 'hidden';
+}
+
 function announce(message) {
   el.announce.textContent = message;
 }
 
 function wire() {
   // capture
-  el.capture.addEventListener('keydown', onKeydown);
-  el.capture.addEventListener('input', onCaptureInput);
-  el.capture.addEventListener('focus', () => document.body.classList.remove('blurred'));
-  el.capture.addEventListener('blur', () => {
-    if (!state.isFinished && !document.querySelector('dialog[open]')) {
-      document.body.classList.add('blurred');
-    }
+  on(el.capture, 'keydown', onKeydown);
+  on(el.capture, 'input', onCaptureInput);
+  on(el.capture, 'focus', () => document.body.classList.remove('blurred'));
+  on(el.capture, 'blur', () => {
+    // Defer: the new focus target is not known yet at blur time. Clicking a
+    // control inside the test area must NOT raise the focus overlay, which is
+    // what used to swallow clicks on the ghost/focus buttons.
+    setTimeout(() => {
+      if (document.querySelector('dialog[open]') || state.isFinished) return;
+
+      const active = document.activeElement;
+      const lost =
+        !active || active === document.body || active === document.documentElement;
+
+      // Mid-run the field should own the keyboard. If focus simply vanished
+      // (an element was removed, the window lost it), take it back rather than
+      // stopping the test with a "click here to focus" overlay.
+      if (state.isActive && lost) {
+        el.capture.focus({ preventScroll: true });
+        return;
+      }
+
+      // A deliberate click on another control must not raise the overlay,
+      // which is what used to swallow clicks on the ghost/focus buttons.
+      const insidePanel = active && active.closest && active.closest('#test-panel');
+      if (!insidePanel && !el.viewTest.hidden) document.body.classList.add('blurred');
+    }, 0);
   });
 
-  el.testPanel.addEventListener('mousedown', (e) => {
+  let reMeasure = 0;
+  const scheduleMeasure = () => {
+    cancelAnimationFrame(reMeasure);
+    reMeasure = requestAnimationFrame(() => {
+      measureLines();
+      updateCaret();
+    });
+  };
+  window.addEventListener('resize', scheduleMeasure);
+  window.addEventListener('orientationchange', scheduleMeasure);
+  if (document.fonts?.ready) document.fonts.ready.then(scheduleMeasure);
+  if ('ResizeObserver' in window) new window.ResizeObserver(scheduleMeasure).observe(el.words);
+
+  window.addEventListener('popstate', (e) => {
+    // Trust the entry's own state first: forward/back can be mid-flight in some
+    // browsers when the event fires.
+    const v = e.state && e.state.view;
+    showView(v === 'results' || v === 'test' ? v : currentView(), { push: false });
+  });
+  window.addEventListener('hashchange', () => showView(currentView(), { push: false }));
+  on(el.viewTest, 'mousedown', (e) => {
     if (e.target.closest('button, select')) return;
     setTimeout(() => el.capture.focus({ preventScroll: true }), 0);
   });
-  $('#focus-overlay').addEventListener('click', () => el.capture.focus({ preventScroll: true }));
+  on($('#focus-overlay'), 'click', () => el.capture.focus({ preventScroll: true }));
   document.addEventListener('keydown', (e) => {
     // Keep the hidden input focused so keystrokes always land.
     if (document.querySelector('dialog[open]')) return;
@@ -866,7 +1077,22 @@ function wire() {
       resetTest();
       return;
     }
-    if (e.key === 'Tab' || e.key === 'Escape') return;
+    if (e.key === 'Tab') {
+      if (e.shiftKey) return;
+      const t = e.target?.tagName;
+      if (t !== 'SELECT' && t !== 'TEXTAREA' && t !== 'INPUT') {
+        e.preventDefault();
+        resetTest();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (currentView() === 'results') {
+        e.preventDefault();
+        showView('test');
+      }
+      return;
+    }
     const tag = e.target?.tagName;
     if (tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (tag === 'INPUT' && e.target !== el.capture) return;
@@ -883,7 +1109,7 @@ function wire() {
   });
 
   // config
-  $('#case-select').addEventListener('click', (e) => {
+  on($('#case-select'), 'click', (e) => {
     const btn = e.target.closest('[data-case]');
     if (!btn) return;
     state.caseMode = btn.dataset.case;
@@ -891,7 +1117,7 @@ function wire() {
     syncConfigUi();
     resetTest();
   });
-  $('#mode-select').addEventListener('click', (e) => {
+  on($('#mode-select'), 'click', (e) => {
     const btn = e.target.closest('[data-mode]');
     if (!btn) return;
     state.mode = btn.dataset.mode;
@@ -902,7 +1128,7 @@ function wire() {
     syncConfigUi();
     resetTest();
   });
-  $('#mod-select').addEventListener('click', (e) => {
+  on($('#mod-select'), 'click', (e) => {
     const btn = e.target.closest('[data-mod]');
     if (!btn) return;
     const which = btn.dataset.mod;
@@ -913,10 +1139,10 @@ function wire() {
     resetTest();
   });
 
-  $('#restart-btn').addEventListener('click', () => resetTest());
-  $('#next-btn').addEventListener('click', () => resetTest());
-  $('#drill-btn').addEventListener('click', startDrill);
-  $('#start-drill').addEventListener('click', startDrill);
+  on($('#restart-btn'), 'click', () => resetTest());
+  on($('#next-btn'), 'click', () => resetTest());
+  on($('#drill-btn'), 'click', startDrill);
+  on($('#start-drill'), 'click', startDrill);
 
   // toggles
   const toggleGhost = () => {
@@ -929,19 +1155,20 @@ function wire() {
     settings.focus = !settings.focus;
     saveSettings(settings);
     syncToggles();
+    if (!state.isFinished) el.capture.focus({ preventScroll: true });
   };
-  el.ghostBtn.addEventListener('click', toggleGhost);
-  el.focusBtn.addEventListener('click', toggleFocus);
-  $('#set-ghost').addEventListener('click', toggleGhost);
-  $('#set-focus').addEventListener('click', toggleFocus);
-  $('#set-sound').addEventListener('click', () => {
+  on(el.ghostBtn, 'click', toggleGhost);
+  on(el.focusBtn, 'click', toggleFocus);
+  on($('#back-btn'), 'click', () => resetTest());
+  on($('#set-sound'), 'click', () => {
     settings.sound = !settings.sound;
     sfx.setEnabled(settings.sound);
     saveSettings(settings);
     syncToggles();
     if (settings.sound) sfx.key();
+    updatePackHint();
   });
-  $('#set-live').addEventListener('click', () => {
+  on($('#set-live'), 'click', () => {
     settings.liveWpm = !settings.liveWpm;
     saveSettings(settings);
     syncToggles();
@@ -949,17 +1176,40 @@ function wire() {
     el.liveAcc.hidden = !settings.liveWpm || !state.isActive;
   });
 
+  // sound packs: built from the engine's own list, so they cannot drift apart
+  if (el.packSelect) {
+    el.packSelect.innerHTML = '';
+    for (const pack of SOUND_PACKS) {
+      const opt = document.createElement('option');
+      opt.value = pack.id;
+      opt.textContent = `${pack.label} — ${pack.hint}`;
+      el.packSelect.appendChild(opt);
+    }
+    el.packSelect.value = sfx.packId;
+    on(el.packSelect, 'change', () => {
+      settings.soundPack = sfx.setPack(el.packSelect.value);
+      saveSettings(settings);
+      updatePackHint();
+      sfx.preview();
+    });
+  }
+  on(el.packPreview, 'click', () => sfx.preview());
+
   // theme
   const onTheme = (e) => applyTheme(e.target.value);
-  el.themeSelect.addEventListener('change', onTheme);
-  el.themeSelect2.addEventListener('change', onTheme);
+  on(el.themeSelect, 'change', onTheme);
+  on(el.themeSelect2, 'change', onTheme);
 
   // dialogs
-  $('#open-stats').addEventListener('click', () => {
+  on($('#open-stats'), 'click', () => {
     renderDashboard();
     $('#stats-dialog').showModal();
   });
-  $('#open-settings').addEventListener('click', () => $('#settings-dialog').showModal());
+  on($('#open-settings'), 'click', () => {
+    updatePackHint();
+    $('#settings-dialog').showModal();
+  });
+  on($('#open-help'), 'click', () => $('#help-dialog').showModal());
   $$('dialog').forEach((d) => {
     d.addEventListener('click', (e) => {
       if (e.target === d) d.close();
@@ -970,21 +1220,21 @@ function wire() {
     });
   });
 
-  $('#clear-history').addEventListener('click', () => {
+  on($('#clear-history'), 'click', () => {
     if (!confirm('Delete all runs, personal bests and ghost data?')) return;
     history = clearHistory();
     renderDashboard();
     renderHistory();
     flash('history cleared');
   });
-  $('#clear-keys').addEventListener('click', () => {
+  on($('#clear-keys'), 'click', () => {
     if (!confirm('Delete the per-key accuracy data used for drills?')) return;
     clearKeyStats();
     renderDashboard();
     flash('key data cleared');
   });
 
-  $('#share-btn').addEventListener('click', async () => {
+  on($('#share-btn'), 'click', async () => {
     if (!state.lastResult) return;
     const outcome = await shareResult(state.lastResult);
     if (outcome === 'downloaded') flash('card downloaded');
@@ -1026,14 +1276,13 @@ function wire() {
 
 function syncToggles() {
   $('#set-sound').setAttribute('aria-checked', String(settings.sound));
-  $('#set-focus').setAttribute('aria-checked', String(settings.focus));
-  $('#set-ghost').setAttribute('aria-checked', String(settings.ghost));
   $('#set-live').setAttribute('aria-checked', String(settings.liveWpm));
 
+  // ghost/focus live on the typing screen only — one place per setting
   el.ghostBtn.setAttribute('aria-pressed', String(settings.ghost));
-  el.ghostBtn.textContent = settings.ghost ? '👻 ghost on' : '👻 ghost off';
+  el.ghostBtn.setAttribute('aria-label', `Ghost race ${settings.ghost ? 'on' : 'off'}`);
   el.focusBtn.setAttribute('aria-pressed', String(settings.focus));
-  el.focusBtn.textContent = settings.focus ? '🎧 focus on' : '🎧 focus off';
+  el.focusBtn.setAttribute('aria-label', `Focus mode ${settings.focus ? 'on' : 'off'}`);
   document.body.classList.toggle('focus-mode', settings.focus);
 }
 
@@ -1061,9 +1310,11 @@ function boot() {
   renderHistory();
   resetTest();
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  }
+  updatePackHint();
+  showView(currentView(), { push: false });
+  booting = false;
+
+  setupServiceWorker();
 }
 
 boot();

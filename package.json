@@ -1,12 +1,12 @@
 {
-  "name": "arpittypes",
+  "name": "arutypes",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.2.0",
   "description": "A typing test: WPM, accuracy, consistency, ghost racing and drill mode.",
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "dev": "python3 -m http.server 3000"
+    "dev": "node scripts/serve.mjs ."
   },
   "devDependencies": {
     "jsdom": "^31.3.0"

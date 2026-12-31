@@ -1,6 +1,6 @@
 {
-  "name": "ArpitTypes — typing test",
-  "short_name": "ArpitTypes",
+  "name": "AruTypes \u2014 typing test",
+  "short_name": "AruTypes",
   "description": "Net and raw WPM, accuracy, consistency, a ghost race against your personal best, and drills built from the keys you actually miss.",
   "start_url": "/",
   "scope": "/",
@@ -8,10 +8,29 @@
   "background_color": "#0f0c29",
   "theme_color": "#0f0c29",
   "orientation": "any",
-  "categories": ["productivity", "education", "utilities"],
+  "categories": [
+    "productivity",
+    "education",
+    "utilities"
+  ],
   "icons": [
-    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

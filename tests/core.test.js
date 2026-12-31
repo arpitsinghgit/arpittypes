@@ -177,3 +177,40 @@ test('ranks are ordered', () => {
   assert.equal(rankFor(120).label, 'elite');
   assert.equal(rankFor(200).label, 'inhuman');
 });
+
+test('a mid-run top-up continues the sentence instead of restarting it', () => {
+  const fixed = () => 0.5; // deterministic: no inner punctuation, no numbers
+
+  const afterStop = buildWords(6, {
+    rng: fixed,
+    punct: true,
+    caseMode: 'lower',
+    continueFrom: 'river.',
+  });
+  assert.equal(
+    /^[A-Z]/.test(afterStop[0]),
+    true,
+    `first word after a full stop is capitalised (got "${afterStop[0]}")`,
+  );
+
+  const midSentence = buildWords(6, {
+    rng: fixed,
+    punct: true,
+    caseMode: 'lower',
+    continueFrom: 'river',
+  });
+  assert.equal(
+    /^[a-z]/.test(midSentence[0]),
+    true,
+    `first word mid-sentence stays lowercase (got "${midSentence[0]}")`,
+  );
+  assert.equal(
+    /[.?!]$/.test(midSentence[midSentence.length - 1]),
+    false,
+    'a top-up does not force a full stop onto its last word',
+  );
+
+  // The cold-start behaviour is unchanged: the text still ends cleanly.
+  const standalone = buildWords(6, { rng: fixed, punct: true });
+  assert.equal(/[.?!]$/.test(standalone[standalone.length - 1]), true);
+});
