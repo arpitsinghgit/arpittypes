@@ -300,7 +300,104 @@ test('a personal best is badged only when it actually beats the stored best', as
     !unbeatable.querySelector('#pb-badge').classList.contains('show'),
     'a 1e9 wpm personal best cannot be beaten',
   );
-  assert.match(unbeatable.querySelector('#r-wpm-sub').textContent, /pb 1000000000 wpm/);
+  assert.match(
+    unbeatable.querySelector('#r-wpm-sub').textContent,
+    /best 1000000000 wpm/,
+    'and the stored best is still shown for comparison',
+  );
+});
+
+/* -------------------------------------------------------------------------
+ * The result screen: one score, one sentence that explains it, quiet figures.
+ * ---------------------------------------------------------------------- */
+
+const RESULT_CONFIG = 'words_10_p0_n0_lower';
+
+/** type a whole 10-word run so the app lands on the results screen */
+async function finishWordsRun(seed = {}) {
+  const { window } = await bootApp(seed);
+  const doc = window.document;
+  doc.querySelector('#mode-select [data-mode="words"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  doc.querySelector('#value-select [data-value="10"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+  for (let w = 0; w < 10; w++) {
+    const word = doc.querySelectorAll('.word')[w].textContent;
+    for (const ch of word) press(window, ch);
+    press(window, ' ');
+  }
+  return doc;
+}
+
+const storedRun = (wpm) =>
+  JSON.stringify([
+    {
+      wpm,
+      raw: wpm,
+      acc: 90,
+      cons: 50,
+      err: 1,
+      modeLabel: '10 words',
+      configKey: RESULT_CONFIG,
+      timestamp: Date.now() - 10000,
+      curve: [0, 1],
+      samples: [wpm],
+    },
+  ]);
+
+test('the result explains itself in one sentence', async () => {
+  const first = await finishWordsRun();
+  assert.match(
+    first.querySelector('#r-verdict').textContent,
+    /first run at these settings/i,
+    'a first run says so',
+  );
+
+  const behind = await finishWordsRun({ 'at.history.v2': storedRun(1e9) });
+  assert.match(
+    behind.querySelector('#r-verdict').textContent,
+    /off your best of 1000000000/i,
+    'a run under the best says how far under',
+  );
+
+  const best = await finishWordsRun({ 'at.history.v2': storedRun(1) });
+  assert.match(
+    best.querySelector('#r-verdict').textContent,
+    /a personal best — \d+ wpm faster than your last best/i,
+    'a personal best says what it beat',
+  );
+});
+
+test('the scorecard is a score, a verdict and a band of figures', async () => {
+  const doc = await finishWordsRun();
+
+  assert.ok(doc.querySelector('.res-hero .res-score .wpm-big'), 'the score leads the page');
+  assert.ok(doc.querySelector('.res-verdict .verdict'), 'the sentence sits beside it');
+  assert.equal(doc.querySelector('.verdict .rank-tag'), null, 'badges are not inside the sentence');
+  assert.ok(doc.querySelector('.res-tags .pb-tag'), 'the personal-best badge lives in the badge row');
+
+  // figures are one band separated by hairlines, not five boxes
+  const stat = ruleBody(html, '.stat');
+  assert.match(stat, /border-left/, 'columns are divided by a rule');
+  assert.doesNotMatch(stat, /border-radius/, 'and are not little cards');
+
+  // the chips under them read as chips
+  const chip = ruleBody(html, '.breakdown > span');
+  assert.match(chip, /border-radius/, 'the character breakdown is chipped');
+});
+
+test('the type system: interface sans, data mono, score serif', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const family = (sel) => window.getComputedStyle(doc.querySelector(sel)).fontFamily.toLowerCase();
+
+  assert.match(family('body'), /sans-serif/, 'the chrome is set in the interface face');
+  assert.match(family('#words'), /mono/, 'the words stay monospaced — characters must line up');
+  assert.match(family('.wordmark'), /mono/, 'the brand keeps its own face');
+  assert.match(family('.wpm-big'), /serif/, 'the score is set in the display face');
+  assert.doesNotMatch(family('.wpm-big'), /mono/, 'not in the face used for figures');
 });
 
 test('the keystroke that ends a run does not instantly restart it', async () => {
@@ -371,6 +468,81 @@ test('tab resets the words even when no run is in progress', async () => {
   assert.equal(doc.querySelector('#live-wpm').hidden, true, 'run was reset');
   assert.ok(doc.querySelectorAll('.word').length > 20, 'a fresh field of words is present');
   assert.ok(before && after, 'words are rendered before and after');
+});
+
+/* -------------------------------------------------------------------------
+ * The focus hint. It once sat over the words while typing worked fine, because
+ * a deferred blur callback guessed where focus had gone and guessed wrong.
+ * ---------------------------------------------------------------------- */
+
+const flush = () => new Promise((r) => setTimeout(r, 25));
+
+test('the hint follows the field, not a stray blur event', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const body = doc.body;
+  const capture = doc.querySelector('#capture');
+
+  // the field takes focus: no hint
+  capture.focus();
+  await flush();
+  assert.equal(body.classList.contains('blurred'), false, 'nothing over the words');
+
+  // a blur event that does not actually move focus (what the race produced)
+  capture.dispatchEvent(new window.FocusEvent('blur'));
+  await flush();
+  assert.equal(
+    body.classList.contains('blurred'),
+    false,
+    'the hint stays away while the field is still the focused element',
+  );
+});
+
+test('a mid-run blur can never raise the hint over the words', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const body = doc.body;
+  const capture = doc.querySelector('#capture');
+
+  press(window, 'a'); // this starts the run
+  await flush();
+  assert.equal(body.classList.contains('blurred'), false);
+
+  capture.dispatchEvent(new window.FocusEvent('blur'));
+  await flush();
+  assert.equal(body.classList.contains('blurred'), false, 'never during a run');
+
+  for (let i = 0; i < 6; i++) press(window, 'b');
+  await flush();
+  assert.equal(body.classList.contains('blurred'), false, 'still gone after typing');
+});
+
+test('the hint does come back when focus really leaves the page field', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const body = doc.body;
+
+  doc.querySelector('#capture').focus();
+  await flush();
+  assert.equal(body.classList.contains('blurred'), false);
+
+  doc.querySelector('#open-help').focus(); // a real move, outside the field
+  await flush();
+  assert.equal(body.classList.contains('blurred'), true, 'the hint returns');
+});
+
+test('the hint is a quiet pill, and clicking it focuses the field', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const overlay = doc.querySelector('#focus-overlay');
+
+  assert.ok(overlay.querySelector('.focus-hint'), 'the hint has its own pill');
+  assert.ok(overlay.querySelector('svg'), 'and an icon');
+  assert.match(overlay.textContent.replace(/\s+/g, ' '), /press any key/i);
+
+  doc.body.classList.add('blurred');
+  overlay.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(doc.activeElement, doc.querySelector('#capture'), 'clicking it focuses the field');
 });
 
 test('the ghost and focus buttons sit outside the focus overlay', async () => {

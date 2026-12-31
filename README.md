@@ -35,6 +35,13 @@ loads the files as-is.
   WPM, not of a running average, which is what makes the number mean something
 - Character breakdown: correct, incorrect, extra, missed, and total keystrokes
 
+**Type**
+- Three voices, none of them downloaded: monospace for the words and every
+  figure, a system sans for the interface, and a serif only for the score on
+  the results screen (the terminal theme opts out and stays monospace)
+- The result is set like a page: a large score, one sentence saying what the
+  number means, then a band of figures divided by hairlines
+
 **Sound**
 - Five synthesised switch packs — Cherry MX Blue, Topre, Typewriter, Lubed
   linear, Membrane — picked in Settings, auditioned with a *listen* button
@@ -86,7 +93,7 @@ lib/picker.js         the dropdown we draw ourselves, since a native select
                       opens a white OS menu over the dark UI
 lib/share.js          result-card renderer
 sw.js                 offline cache
-tests/                125 tests (logic, audio shape, the dropdown, and full jsdom runs)
+tests/                135 tests (logic, audio shape, the dropdown, and full jsdom runs)
 scripts/make-assets.sh regenerates icons and the OG card
 ```
 
