@@ -380,6 +380,14 @@ function syncConfigUi() {
   $('#mod-select [data-mod="numbers"]').setAttribute('aria-pressed', String(state.numbers));
   $$('#value-select .opt').forEach((b) =>
     b.setAttribute('aria-pressed', String(Number(b.dataset.value) === state.amount)));
+  // drill is a mode you enter and leave, so it has to look like one
+  const drill = $('#drill-btn');
+  if (drill) {
+    drill.setAttribute('aria-pressed', String(Boolean(state.drillPool)));
+    drill.title = state.drillPool
+      ? 'Drilling the keys you miss — click again for normal words'
+      : 'Build a test from the keys you miss most';
+  }
 }
 
 /* -------------------------------------------------------------- test reset */
@@ -741,6 +749,30 @@ function updateCaret() {
 
 /* -------------------------------------------------------------- key events */
 
+/**
+ * One keystroke can arrive twice.
+ *
+ * A desktop browser sends `keydown` only — the handler preventDefaults it, so
+ * no `input` event follows. Android is not so tidy: Gboard sends `keydown` for
+ * the key *and* an `input` event for the same character, and because the input
+ * is a real field it also autocapitalises and autocorrects whole words. That
+ * produced exactly what the phone screenshot showed: every word drawn twice,
+ * the second copy in red and capitalised.
+ *
+ * So: whichever path arrives first keeps the keystroke, the other is dropped,
+ * and a chunk longer than one character is treated as the keyboard talking
+ * rather than the typist, and ignored.
+ */
+const lastKey = { ch: '', at: 0 };
+const KEY_ECHO_MS = 400;
+
+function insertChar(ch) {
+  if (ch === ' ') typeSpace();
+  else typeChar(ch);
+  lastKey.ch = ch;
+  lastKey.at = Date.now();
+}
+
 function onKeydown(e) {
   if (document.querySelector('dialog[open]')) return;
 
@@ -774,24 +806,34 @@ function onKeydown(e) {
   }
   if (e.key === ' ') {
     e.preventDefault();
-    typeSpace();
+    insertChar(' ');
     return;
   }
   if (e.key.length === 1) {
     e.preventDefault();
-    typeChar(e.key);
+    insertChar(e.key);
   }
 }
 
-/** Mobile / IME fallback: the virtual keyboard often skips keydown entirely. */
-function onCaptureInput() {
+/** Mobile / IME path: the virtual keyboard often skips keydown entirely. */
+function onCaptureInput(event) {
   const value = el.capture.value;
   el.capture.value = '';
   if (!value) return;
-  for (const ch of value) {
-    if (ch === ' ') typeSpace();
-    else typeChar(ch);
+  // Mid-composition the field holds a draft the keyboard is still rewriting.
+  if (event?.isComposing) return;
+  // More than one character can only be a corrected word, not a keystroke.
+  if (value.length > 1) return;
+
+  // The same key already landed through keydown: count it once.
+  if (lastKey.ch && lastKey.ch.toLowerCase() === value.toLowerCase() && Date.now() - lastKey.at < KEY_ECHO_MS) {
+    lastKey.ch = '';
+    return;
   }
+
+  lastKey.ch = '';
+  if (value === ' ') typeSpace();
+  else typeChar(value);
 }
 
 /* ---------------------------------------------------------------- results */
@@ -1002,19 +1044,42 @@ function renderDrillList() {
 
 /* ------------------------------------------------------------------ wiring */
 
-function startDrill() {
+/**
+ * Enter the drill — or, with `toggle`, leave it again.
+ *
+ * Drill used to be a one-way door: the only way back to ordinary words was to
+ * reload or change a setting. The button now means the same thing in both
+ * directions, which is what a button that lights up should do.
+ */
+function startDrill({ toggle = false } = {}) {
+  if (toggle && state.drillPool) {
+    state.drillPool = null;
+    // put the test back the way it was before the drill interrupted it
+    if (state.preDrill) {
+      state.mode = state.preDrill.mode;
+      state.amount = state.preDrill.amount;
+      state.preDrill = null;
+    }
+    buildValueButtons();
+    syncConfigUi();
+    resetTest();
+    flash('back to normal words');
+    return;
+  }
+
   const { words } = drillWords(loadKeyStats());
   if (!words.length) {
     flash('type a few tests first to build key data');
     return;
   }
+  state.preDrill ??= { mode: state.mode, amount: state.amount };
   state.drillPool = words.length >= 8 ? words : [...words, ...CORPUS];
   state.mode = 'words';
   state.amount = 25;
   $('#stats-dialog').close();
   syncConfigUi();
   resetTest();
-  flash('drill mode — weak keys targeted');
+  flash('drill mode — click drill again to leave');
 }
 
 /**
@@ -1028,7 +1093,7 @@ function updateModeHelp() {
 
   if (state.drillPool) {
     bits.push(
-      '<b>drill</b>: these words are built from the keys you miss most — not scored against your best',
+      '<b>drill</b>: built from the keys you miss most — not scored against your best · click drill again to leave',
     );
   }
 
@@ -1081,6 +1146,9 @@ function wire() {
   // capture
   on(el.capture, 'keydown', onKeydown);
   on(el.capture, 'input', onCaptureInput);
+  // A composition that ends without a plain input event still has to be flushed,
+  // and its draft must never be typed as if the user had pressed those keys.
+  on(el.capture, 'compositionend', () => onCaptureInput());
   on(el.capture, 'focus', () => syncFocusUi());
   on(el.capture, 'blur', () => {
     // Defer one tick so the new focus target is known, then decide from the
@@ -1187,6 +1255,7 @@ function wire() {
     const btn = e.target.closest('[data-case]');
     if (!btn) return;
     state.caseMode = btn.dataset.case;
+    state.drillPool = null;
     persistConfig();
     syncConfigUi();
     resetTest();
@@ -1208,6 +1277,7 @@ function wire() {
     const which = btn.dataset.mod;
     if (which === 'punct') state.punct = !state.punct;
     else state.numbers = !state.numbers;
+    state.drillPool = null;
     persistConfig();
     syncConfigUi();
     resetTest();
@@ -1215,8 +1285,8 @@ function wire() {
 
   on($('#restart-btn'), 'click', () => resetTest());
   on($('#next-btn'), 'click', () => resetTest());
-  on($('#drill-btn'), 'click', startDrill);
-  on($('#start-drill'), 'click', startDrill);
+  on($('#drill-btn'), 'click', () => startDrill({ toggle: true }));
+  on($('#start-drill'), 'click', () => startDrill()); // the stats dialog always starts one
 
   // toggles
   const toggleGhost = () => {

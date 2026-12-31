@@ -13,7 +13,7 @@
  */
 (function () {
   var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
-  var BUILD = '2026-12-31T16:47Z';
+  var BUILD = '2026-12-31T17:17Z';
   var BUILD_KEY = 'at.build';
   var RELOAD_KEY = 'at.reloaded.' + BUILD;
 
@@ -376,6 +376,17 @@ code {
 }
 .opt:hover { color: var(--fg); }
 .opt[aria-pressed="true"] { color: var(--accent); }
+
+/* drill is a mode, not one of the small option words: when it is on, say so
+   loudly enough that nobody wonders how to get back out */
+#drill-btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 6px;
+  padding: 0.22rem 0.55rem;
+  margin: 0 -0.55rem;
+}
 
 .sep { color: var(--dimmer); user-select: none; }
 
@@ -1143,15 +1154,21 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 
 /* keeps mobile keyboards alive, never displays */
 #capture {
-  position: absolute;
+  /* fixed, not absolute: it used to sit at the end of the document, so on a
+     phone focusing it scrolled the page away from the words. A fixed 1px box
+     in the middle of the viewport keeps the keyboard open where you are. */
+  position: fixed;
+  top: 50%;
+  left: 50%;
   opacity: 0;
   width: 1px;
   height: 1px;
-  top: 0; left: 0;
   border: 0;
   padding: 0;
+  margin: 0;
   z-index: -1;
-  font-size: 16px;
+  pointer-events: none;
+  font-size: 16px;   /* anything smaller and mobile Safari zooms on focus */
 }
 
 .sr-only {
@@ -1167,8 +1184,10 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 /* -------------------------------------------------------------- responsive */
 @media (max-width: 720px) {
   .bar { padding: 1rem 1.1rem 0.35rem; }
-  .bar.bottom { padding: 0.5rem 1.1rem 1.2rem; }
-  .stage { padding: 0.5rem 1.1rem 1.5rem; }
+  .bar.bottom { padding: 0.5rem 1.1rem calc(1.4rem + env(safe-area-inset-bottom, 0px)); }
+  /* top-aligned on a phone: with the soft keyboard open the viewport is half
+     its usual height, and a centred stage clips the words off the top */
+  .stage { justify-content: flex-start; padding: 0.6rem 1.1rem 1.5rem; }
   .config { gap: 0.45rem 1rem; font-size: 0.8rem; }
   .opt { font-size: 0.8rem; }
   .opt-group { gap: 0.55rem; }
@@ -1366,7 +1385,7 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 
 <footer class="bar bottom">
   <div class="footer-left">
-    <span class="build" id="build">build 2026-12-31T16:47Z</span>
+    <span class="build" id="build">build 2026-12-31T17:17Z</span>
   </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close
@@ -1473,7 +1492,8 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 </dialog>
 
 <input id="capture" type="text" inputmode="text" autocomplete="off" autocorrect="off"
-       autocapitalize="off" spellcheck="false" aria-hidden="true" tabindex="-1">
+       autocapitalize="none" spellcheck="false" enterkeyhint="go"
+       aria-hidden="true" tabindex="-1">
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="sr-only" id="announce" role="status" aria-live="polite"></div>
 

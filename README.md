@@ -42,6 +42,15 @@ loads the files as-is.
 - The result is set like a page: a large score, one sentence saying what the
   number means, then a band of figures divided by hairlines
 
+**Mobile**
+- The capture field is a fixed 1px box in the viewport, so opening the
+  keyboard never scrolls the page away from the words
+- One keystroke is one character: Android sends `keydown` *and* an `input`
+  event for the same key, so the second arrival is dropped, and a whole
+  autocorrected word is ignored rather than typed
+- The stage is top-aligned on small screens, where a centred one clips the
+  words off the top once the soft keyboard halves the viewport
+
 **Sound**
 - Five synthesised switch packs — Cherry MX Blue, Topre, Typewriter, Lubed
   linear, Membrane — picked in Settings, auditioned with a *listen* button
@@ -93,7 +102,7 @@ lib/picker.js         the dropdown we draw ourselves, since a native select
                       opens a white OS menu over the dark UI
 lib/share.js          result-card renderer
 sw.js                 offline cache
-tests/                135 tests (logic, audio shape, the dropdown, and full jsdom runs)
+tests/                140 tests (logic, audio shape, the dropdown, and full jsdom runs)
 scripts/make-assets.sh regenerates icons and the OG card
 ```
 

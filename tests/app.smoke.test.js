@@ -985,6 +985,132 @@ test('the sound pack list is selectable and persisted', async () => {
   );
 });
 
+/* -------------------------------------------------------------------------
+ * Drill is a mode you can leave, and one keystroke is one character.
+ * ---------------------------------------------------------------------- */
+
+const WEAK_KEYS = JSON.stringify({
+  k: { ok: 0, err: 9 },
+  q: { ok: 0, err: 9 },
+  x: { ok: 0, err: 8 },
+  z: { ok: 0, err: 8 },
+  v: { ok: 1, err: 7 },
+  w: { ok: 1, err: 6 },
+  p: { ok: 0, err: 6 },
+  b: { ok: 0, err: 5 },
+  j: { ok: 1, err: 5 },
+  f: { ok: 2, err: 4 },
+});
+
+test('drill is a mode you enter and leave again', async () => {
+  const { window } = await bootApp({ 'at.keys.v1': WEAK_KEYS });
+  const doc = window.document;
+  const drill = doc.querySelector('#drill-btn');
+  const clickDrill = () => drill.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  assert.equal(drill.getAttribute('aria-pressed'), 'false', 'starts off');
+  const before = [...doc.querySelectorAll('.word')].map((w) => w.textContent).join(' ');
+
+  clickDrill();
+  assert.equal(drill.getAttribute('aria-pressed'), 'true', 'the button says you are drilling');
+  assert.match(doc.querySelector('#mode-help').textContent, /drill/i);
+  assert.match(doc.querySelector('#mode-help').textContent, /click drill again/i, 'and how to get out');
+  assert.equal(doc.querySelector('#mode-select [data-mode="words"]').getAttribute('aria-pressed'), 'true');
+
+  // the pool really changed to the words built from weak keys
+  const drilled = [...doc.querySelectorAll('.word')].map((w) => w.textContent).join(' ');
+  assert.notEqual(drilled, before, 'a different word pool');
+
+  clickDrill();
+  assert.equal(drill.getAttribute('aria-pressed'), 'false', 'and clicking again leaves it');
+  assert.doesNotMatch(doc.querySelector('#mode-help').textContent, /click drill again/i);
+
+  // the test you were on before the drill comes back
+  assert.equal(
+    doc.querySelector('#mode-select [data-mode="time"]').getAttribute('aria-pressed'),
+    'true',
+    'back to the mode the drill interrupted',
+  );
+  assert.equal(
+    doc.querySelector('#value-select [data-value="30"]').getAttribute('aria-pressed'),
+    'true',
+    'and its length',
+  );
+});
+
+test('drill cannot be entered without key data, and says why', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const drill = doc.querySelector('#drill-btn');
+
+  drill.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(drill.getAttribute('aria-pressed'), 'false', 'stays off');
+  assert.match(doc.querySelector('#toast').textContent, /type a few tests/i);
+});
+
+test('one keystroke is one character, even when the phone sends it twice', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const capture = doc.querySelector('#capture');
+  const fire = (value) => {
+    capture.value = value;
+    capture.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  const firstWord = doc.querySelector('.word').textContent;
+
+  // what Android does: keydown for the key, then an input event with the same
+  // character — the app used to type both
+  press(window, firstWord[0]);
+  fire(firstWord[0]);
+
+  const word = doc.querySelector('.word');
+  assert.equal(word.querySelectorAll('.letter.ok').length, 1, 'one letter typed, not two');
+  assert.equal(word.querySelectorAll('.letter.extra').length, 0, 'nothing appended');
+
+  // …and it autocapitalises: the same key again, differently cased
+  press(window, firstWord[1]);
+  fire(firstWord[1].toUpperCase());
+  assert.equal(doc.querySelector('.word').querySelectorAll('.letter.ok').length, 2, 'still one each');
+});
+
+test('a whole autocorrected word is never typed as keystrokes', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const capture = doc.querySelector('#capture');
+  const firstWord = doc.querySelector('.word').textContent;
+
+  for (const ch of firstWord) press(window, ch);
+  const typedBefore = doc.querySelector('.word').querySelectorAll('.letter.ok').length;
+
+  capture.value = firstWord[0].toUpperCase() + firstWord.slice(1); // the IME's idea
+  capture.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+  assert.equal(
+    doc.querySelector('.word').querySelectorAll('.letter.ok').length,
+    typedBefore,
+    'the keyboard does not get to retype the word',
+  );
+  assert.equal(doc.querySelector('.word').querySelectorAll('.letter.extra').length, 0);
+  assert.equal(capture.value, '', 'and the field is emptied so it cannot repeat');
+});
+
+test('a draft mid-composition is not typed', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const capture = doc.querySelector('#capture');
+
+  capture.value = 'q';
+  const event = new window.Event('input', { bubbles: true });
+  Object.defineProperty(event, 'isComposing', { value: true });
+  capture.dispatchEvent(event);
+
+  assert.equal(
+    doc.querySelector('.word').querySelectorAll('.letter.ok, .letter.bad').length,
+    0,
+    'a composition draft is not a keystroke',
+  );
+});
+
 test('the typing screen explains ghost and drill in plain words', async () => {
   const { window } = await bootApp();
   const doc = window.document;
