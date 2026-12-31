@@ -16,7 +16,7 @@
  *
  * Bump VERSION whenever the shell assets change.
  */
-const VERSION = 'v2.5.0';
+const VERSION = 'v2.5.1';
 const SHELL_CACHE = `arpittypes-shell-${VERSION}`;
 const RUNTIME_CACHE = `arpittypes-runtime-${VERSION}`;
 
