@@ -661,8 +661,15 @@ test('the wordmark sits above the typing window', async () => {
   const order = [...doc.querySelectorAll('#test-panel .wordmark, #test-panel #config, #test-panel #words')];
   assert.deepEqual(order.map((n) => n.id || n.className), ['wordmark', 'config', 'words']);
 
-  // it is a heading, not a control: no button/link inside
-  assert.equal(mark.querySelector('button, a'), null);
+  // it is a heading that also behaves like every logo on the web: click = reload
+  const home = mark.querySelector('a');
+  assert.ok(home, 'the wordmark is a link');
+  assert.equal(home.getAttribute('href'), './', 'and it points at the site root');
+  assert.equal(new URL(home.getAttribute('href'), window.location.href).pathname, '/', 'root path');
+
+  const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+  home.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, false, 'nothing swallows it, so the browser navigates');
 });
 
 test('the config row is above the words and the words above the controls', async () => {
@@ -773,21 +780,37 @@ test('the sound pack list is selectable and persisted', async () => {
   const { SOUND_PACKS } = await import('../lib/audio.js');
   const { window, store } = await bootApp();
   const doc = window.document;
-  const select = doc.querySelector('#set-pack');
+  const host = doc.querySelector('#set-pack');
+  const btn = host.querySelector('.picker-btn');
+  const rows = [...host.querySelectorAll('.picker-opt')];
 
-  assert.ok(select, 'the settings dialog has a pack picker');
-  assert.equal(select.options.length, SOUND_PACKS.length, 'every pack is offered');
+  assert.ok(btn, 'the settings dialog draws its own pack picker');
+  assert.equal(host.querySelector('select'), null, 'and no native select is left behind');
+  assert.equal(rows.length, SOUND_PACKS.length, 'every pack is offered');
   assert.equal(
-    [...select.options].map((o) => o.value).join(','),
+    rows.map((r) => r.dataset.value).join(','),
     SOUND_PACKS.map((p) => p.id).join(','),
     'options come from the engine, in order',
   );
 
-  select.value = 'topre';
-  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  // closed until asked for
+  assert.equal(host.querySelector('.picker-panel').hidden, true);
+  btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.equal(host.querySelector('.picker-panel').hidden, false, 'the menu opens');
+  assert.equal(btn.getAttribute('aria-expanded'), 'true');
 
+  host.querySelector('.picker-opt[data-value="topre"]').dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true }),
+  );
+
+  assert.equal(host.querySelector('.picker-panel').hidden, true, 'and closes on pick');
   assert.equal(JSON.parse(store.get('at.settings.v1')).soundPack, 'topre', 'choice persisted');
   assert.match(doc.querySelector('#pack-hint').textContent, /Topre/);
+  assert.equal(
+    host.querySelector('.picker-opt[data-value="topre"]').getAttribute('aria-selected'),
+    'true',
+    'the chosen pack is marked',
+  );
 });
 
 test('the typing screen explains ghost and drill in plain words', async () => {
@@ -827,6 +850,81 @@ test('the help dialog says what ghost and drill do', async () => {
   // and it opens from the top bar
   doc.querySelector('#open-help').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.equal(help.open, true);
+});
+
+test('how it works is built from sections, each with its own picture', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const help = doc.querySelector('#help-dialog');
+
+  const cards = [...help.querySelectorAll('.help-item')];
+  assert.ok(cards.length >= 6, `${cards.length} sections`);
+
+  const headings = cards.map((c) => c.querySelector('h3')?.textContent.trim());
+  assert.ok(headings.every(Boolean), 'every section has a title');
+  assert.equal(new Set(headings).size, headings.length, 'and they are all different');
+
+  for (const [i, card] of cards.entries()) {
+    assert.ok(card.querySelector('.help-ico svg'), `section ${i} has an icon`);
+    assert.ok(card.querySelector('.help-tag')?.textContent.trim(), `section ${i} has a one-word label`);
+    assert.ok(card.querySelector('p')?.textContent.trim().length > 40, `section ${i} explains itself`);
+    assert.equal(card.style.getPropertyValue('--i'), String(i), `section ${i} is staggered into view`);
+  }
+
+  // the ones that gain most from a picture have one
+  const titleOf = (card) => {
+    const h = card.querySelector('h3').cloneNode(true);
+    h.querySelector('.help-tag')?.remove();
+    return h.textContent.trim().toLowerCase();
+  };
+  const byTitle = (t) => cards.find((c) => titleOf(c).startsWith(t));
+  assert.ok(byTitle('ghost').querySelector('.ghost-demo'), 'ghost shows the race');
+  assert.ok(byTitle('drill').querySelector('.chip.hot'), 'drill shows the keys you miss');
+  assert.ok(byTitle('sound').querySelectorAll('.chip').length >= 5, 'the packs are named');
+  assert.ok(byTitle('keys').querySelector('kbd'), 'the shortcuts are drawn as keys');
+  assert.ok(byTitle('six moods').querySelectorAll('.swatch').length === 6, 'all six themes appear');
+});
+
+test('the explanation is themed, never a white system menu', async () => {
+  // the help cards animate in, and the animation is switched off for anyone who asks
+  assert.match(html, /\.help-item \{[^}]*animation: helpIn/, 'cards animate in');
+  assert.match(html, /@keyframes helpIn/, 'the animation exists');
+
+  // the dropdown we draw inherits the theme; a native select could not
+  const panel = ruleBody(html, '.picker-panel');
+  assert.match(panel, /background:\s*color-mix/, 'the menu is painted from the theme tokens');
+  assert.doesNotMatch(panel, /#fff|white/i, 'and never with a hard white');
+
+  assert.doesNotMatch(
+    html,
+    /<select\b/,
+    'no native select is left anywhere — that is what opened a white menu over the dark UI',
+  );
+});
+
+test('the typing field is wide, not a narrow box', () => {
+  const max = Number.parseFloat(/--max:\s*(\d+)px/.exec(html)?.[1] ?? '0');
+  assert.ok(max >= 1000, `the stage is ${max}px wide`);
+
+  const body = ruleBody(html, '#words');
+  const size = /font-size:\s*clamp\(([^)]+)\)/.exec(body)?.[1] ?? '';
+  const top = Number.parseFloat(size.split(',').at(-1) ?? '0');
+  assert.ok(top >= 1.9, `the words are set at up to ${top}rem`);
+
+  // and the bar above it lines up with it, so the page does not look pieced together
+  const bar = ruleBody(html, '.bar');
+  const barMax = Number.parseFloat(/max-width:\s*(\d+)px/.exec(bar)?.[1] ?? '0');
+  assert.equal(barMax, max, 'header and stage share one measure');
+});
+
+test('the footer theme control is a picker, not a native select', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  const host = doc.querySelector('#theme-select');
+
+  assert.ok(host.classList.contains('picker'), 'the footer host is a picker');
+  assert.equal(host.querySelector('.picker-opt').dataset.value, 'neon', 'first theme is listed');
+  assert.equal(host.querySelectorAll('.picker-opt').length, 6, 'all six themes are offered');
 });
 
 test('the wordmark keeps its AruTypes casing', async () => {
