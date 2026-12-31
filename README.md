@@ -78,7 +78,11 @@ line and a progress marker race your past self, with a live `+/-` character delt
 **Drills**
 Per-key accuracy is tracked locally. The stats panel shows a keyboard heatmap of
 your weakest keys and can generate a word list built from the words containing
-them.
+them. A drill is a mode, not a one-way trip: the **drill** button lights up while
+it is on, and clicking it again drops you back into the exact test it interrupted
+(same mode, same length). Changing case, punctuation, numbers or mode also ends
+the drill, and always through the same `clearDrill()` path, so the length row can
+never be left showing time values for a 25-word test.
 
 **Everything else**
 - Six themes (five dark, one light), persisted
@@ -102,7 +106,7 @@ lib/picker.js         the dropdown we draw ourselves, since a native select
                       opens a white OS menu over the dark UI
 lib/share.js          result-card renderer
 sw.js                 offline cache
-tests/                140 tests (logic, audio shape, the dropdown, and full jsdom runs)
+tests/                143 tests (logic, audio shape, the dropdown, and full jsdom runs)
 scripts/make-assets.sh regenerates icons and the OG card
 ```
 
