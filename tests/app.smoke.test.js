@@ -25,6 +25,31 @@ after(() => {
   openDoms.forEach((d) => d.window.close());
 });
 
+/**
+ * jsdom types a whole run inside a single millisecond, so `elapsedMs` came out
+ * as 0, `netWpm()` returned 0, and every test that scores a typed run went
+ * flaky depending on machine load. A real browser never does that. Give the
+ * page a clock that is real time but never stands still: it resyncs the moment
+ * the system clock moves on, and only nudges ahead a millisecond when it hasn't.
+ * Installed once, so every booted page shares the same forward-only clock.
+ */
+const realNow = Date.now;
+let lastTick = 0;
+Object.defineProperty(globalThis, 'Date', {
+  configurable: true,
+  writable: true,
+  value: new Proxy(Date, {
+    get(target, prop, receiver) {
+      if (prop !== 'now') return Reflect.get(target, prop, receiver);
+      return () => {
+        const t = realNow();
+        lastTick = t > lastTick ? t : lastTick + 1;
+        return lastTick;
+      };
+    },
+  }),
+});
+
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', 'index.html'), 'utf8');
 
@@ -101,6 +126,14 @@ async function bootApp(seed = {}, hash = '') {
   const mod = await import(`../app.js?t=${Math.random()}`);
   return { dom, window, store, mod };
 }
+
+test('the test clock never stands still', () => {
+  // Guards the harness itself: two reads in one synchronous block must differ,
+  // otherwise a typed run can score a zero-millisecond WPM.
+  const a = Date.now();
+  const b = Date.now();
+  assert.ok(b > a, `clock went ${a} -> ${b}`);
+});
 
 const press = (window, key) => {
   const capture = window.document.querySelector('#capture');
@@ -1035,6 +1068,49 @@ test('drill is a mode you enter and leave again', async () => {
     doc.querySelector('#value-select [data-value="30"]').getAttribute('aria-pressed'),
     'true',
     'and its length',
+  );
+});
+
+test('leaving a drill restores the test you were actually on', async () => {
+  const { window } = await bootApp({ 'at.keys.v1': WEAK_KEYS });
+  const doc = window.document;
+  const drill = doc.querySelector('#drill-btn');
+  const clickDrill = () => drill.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const press = (sel) => doc.querySelector(sel).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const pressed = (sel) => doc.querySelector(sel).getAttribute('aria-pressed');
+
+  // a 60 second test, drilled and left
+  press('#value-select [data-value="60"]');
+  clickDrill();
+  clickDrill();
+  assert.equal(pressed('#value-select [data-value="60"]'), 'true', 'the 60s test came back');
+
+  // enter a drill, end it by changing a setting, change the length, drill again:
+  // the snapshot must not still be the first drill's
+  clickDrill();
+  press('#case-select [data-case="mixed"]');
+  assert.equal(drill.getAttribute('aria-pressed'), 'false', 'a case change ends the drill');
+  press('#value-select [data-value="120"]');
+  clickDrill();
+  clickDrill();
+
+  assert.equal(pressed('#value-select [data-value="120"]'), 'true', 'the newest length is restored');
+  assert.equal(pressed('#case-select [data-case="mixed"]'), 'true', 'as is the case you chose');
+  assert.equal(pressed('#mode-select [data-mode="time"]'), 'true', 'and the mode');
+});
+
+test('drill mode shows the lengths it can actually use', async () => {
+  const { window } = await bootApp({ 'at.keys.v1': WEAK_KEYS });
+  const doc = window.document;
+
+  doc.querySelector('#drill-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  const values = [...doc.querySelectorAll('#value-select .opt')].map((b) => b.dataset.value);
+  assert.ok(values.length > 0, 'the length row is populated');
+  assert.equal(
+    doc.querySelectorAll('#value-select [aria-pressed="true"]').length,
+    1,
+    'exactly one length is shown as chosen — the drill length',
   );
 });
 

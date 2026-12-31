@@ -1051,16 +1051,26 @@ function renderDrillList() {
  * reload or change a setting. The button now means the same thing in both
  * directions, which is what a button that lights up should do.
  */
+/**
+ * Leave the drill, whatever asked for it — the button, a case change, or a
+ * punctuation toggle. It puts the test back the way the drill interrupted it,
+ * so no route out leaves you in a drill-length word test with time buttons.
+ */
+function clearDrill() {
+  if (!state.drillPool) return false;
+  state.drillPool = null;
+  if (state.preDrill) {
+    state.mode = state.preDrill.mode;
+    state.amount = state.preDrill.amount;
+    state.preDrill = null;
+  }
+  buildValueButtons();
+  return true;
+}
+
 function startDrill({ toggle = false } = {}) {
   if (toggle && state.drillPool) {
-    state.drillPool = null;
-    // put the test back the way it was before the drill interrupted it
-    if (state.preDrill) {
-      state.mode = state.preDrill.mode;
-      state.amount = state.preDrill.amount;
-      state.preDrill = null;
-    }
-    buildValueButtons();
+    clearDrill();
     syncConfigUi();
     resetTest();
     flash('back to normal words');
@@ -1072,11 +1082,14 @@ function startDrill({ toggle = false } = {}) {
     flash('type a few tests first to build key data');
     return;
   }
-  state.preDrill ??= { mode: state.mode, amount: state.amount };
+  // snapshot the test we are interrupting — but only when not already drilling,
+  // so re-entering never overwrites it with the drill's own settings
+  if (!state.drillPool) state.preDrill = { mode: state.mode, amount: state.amount };
   state.drillPool = words.length >= 8 ? words : [...words, ...CORPUS];
   state.mode = 'words';
   state.amount = 25;
   $('#stats-dialog').close();
+  buildValueButtons();   // the length row has to match the mode the drill uses
   syncConfigUi();
   resetTest();
   flash('drill mode — click drill again to leave');
@@ -1255,7 +1268,7 @@ function wire() {
     const btn = e.target.closest('[data-case]');
     if (!btn) return;
     state.caseMode = btn.dataset.case;
-    state.drillPool = null;
+    clearDrill();
     persistConfig();
     syncConfigUi();
     resetTest();
@@ -1265,7 +1278,9 @@ function wire() {
     if (!btn) return;
     state.mode = btn.dataset.mode;
     state.amount = MODES[state.mode][1];
+    // an explicit mode choice is not "leaving a drill": honour the click
     state.drillPool = null;
+    state.preDrill = null;
     persistConfig();
     buildValueButtons();
     syncConfigUi();
@@ -1277,7 +1292,7 @@ function wire() {
     const which = btn.dataset.mod;
     if (which === 'punct') state.punct = !state.punct;
     else state.numbers = !state.numbers;
-    state.drillPool = null;
+    clearDrill();
     persistConfig();
     syncConfigUi();
     resetTest();
