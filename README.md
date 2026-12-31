@@ -1,49 +1,107 @@
-# arpittypes
+# ArpitTypes
 
-A single-page, offline-capable typing test — **Types // Advanced Portfolio App**.
+A keyboard-first typing test with honest metrics, a ghost race against your own
+personal best, and drills built from the keys you actually miss.
 
-![static](https://img.shields.io/badge/hosting-Vercel-black?logo=vercel)
+**Live: [arpittypes.vercel.app](https://arpittypes.vercel.app)**
 
-## What it is
-
-`index.html` is a fully self-contained typing trainer. No build step, no dependencies,
-no bundler — open the file and it runs. The only network request is the
-JetBrains Mono webfont from Google Fonts.
+No framework, no bundler, no build step, no runtime dependencies. The browser
+loads the files as-is.
 
 ## Features
 
-- **Modes** — timed (15s / 30s / 60s / 120s) and word-count based
-- **Modifiers** — punctuation `[@]` and numbers `[#]` toggles
-- **Live HUD** — real-time WPM and accuracy while typing
-- **Results panel** — WPM, raw WPM, accuracy, consistency, error breakdown, and a
-  canvas WPM-over-time graph
-- **Themes** — neon synthwave (default), hacker, sunset, dracula
-- **Personal bests** persisted in `localStorage`, with a new-record badge
-- **Caps Lock warning** and focus-loss overlay
+**Testing**
+- Time modes (15 / 30 / 60 / 120 / 180s) and word modes (10 / 25 / 50 / 100 / 200)
+- Punctuation and numbers modifiers that produce readable prose, not random symbols
+- Infinite word buffer: fast typists can never run the field dry
+- Backspace walks back into the previous word only if that word still has a mistake
+- Caps Lock warning, focus-loss overlay, smooth caret and line scrolling
 
-Everything is client-side: keystrokes and scores never leave the browser.
+**Measurement**
+- **Net WPM** — correct characters ÷ 5, per minute
+- **Raw WPM** — every character you produced, right or wrong
+- **Accuracy** — `correct / (correct + incorrect + extra + missed)`, so skipped
+  characters count against you
+- **Consistency** — `100 − coefficient of variation` of *instantaneous* per-second
+  WPM, not of a running average, which is what makes the number mean something
+- Character breakdown: correct, incorrect, extra, missed, and total keystrokes
 
-## Run locally
+**Ghost race**
+Every personal best stores its per-second curve. On the same settings, a dashed
+line and a progress marker race your past self, with a live `+/-` character delta.
 
-```bash
-python3 -m http.server 3000
-# then open http://localhost:3000
+**Drills**
+Per-key accuracy is tracked locally. The stats panel shows a keyboard heatmap of
+your weakest keys and can generate a word list built from the words containing
+them.
+
+**Everything else**
+- Six themes (five dark, one light), persisted
+- Optional synthesised keystroke sounds (Web Audio, no files)
+- Focus mode — dims the interface while you type
+- Shareable result card: renders a 1200×630 PNG for download or the native share sheet
+- Installable PWA with offline support via a service worker
+- Responsive down to phone widths, keyboard operable, `prefers-reduced-motion` aware
+- 100 runs of history, personal bests per exact configuration, streaks, WPM trend
+
+## Structure
+
+```
+index.html            markup + all CSS (themes are CSS custom properties)
+app.js                the engine: test lifecycle, input, results, dashboard
+lib/core.js           pure logic — corpus, word generation, stats, ghost, drills
+lib/storage.js        localStorage: history, settings, per-key stats
+lib/chart.js          canvas charts fed by theme colours
+lib/audio.js          synthesised keystroke sounds
+lib/share.js          result-card renderer
+sw.js                 offline cache
+tests/                32 tests (pure logic + a full jsdom smoke run)
+scripts/make-assets.sh regenerates icons and the OG card
 ```
 
-Or simply open `index.html` in a browser.
+`lib/core.js` is deliberately DOM-free, which is why the maths can be unit-tested
+without a browser.
+
+## Local development
+
+ES modules need to be served over HTTP (not `file://`):
+
+```bash
+npm run dev      # python3 -m http.server 3000 -> http://localhost:3000
+```
+
+## Tests
+
+```bash
+npm ci
+npm test         # 32 tests: metrics, corpus, generator, plus a jsdom smoke run
+```
+
+The smoke tests boot the real `index.html` in jsdom, type whole tests, and assert
+on scores, persistence, results rendering and personal-best detection. They run in
+CI on every push and pull request (`.github/workflows/ci.yml`).
+
+## Assets
+
+Icons and the social card are generated, not hand-drawn:
+
+```bash
+bash scripts/make-assets.sh    # needs ImageMagick + DejaVu fonts
+```
+
+## Privacy
+
+Everything — runs, personal bests, per-key accuracy, settings — lives in
+`localStorage` in your browser. Nothing is transmitted, and there is no account.
+Clearing history and key data is available in the stats panel.
 
 ## Deploy
 
-Live at **[arpittypes.vercel.app](https://arpittypes.vercel.app)**.
+Hosted on Vercel as a static site: `vercel.json` sets the legacy
+`/arpittypes.html` → `/` redirect, cache policy (JS and the service worker always
+revalidate; icons are immutable) and baseline security headers.
 
-Vercel project: `arpittypes` (team `arpitnetra`), deployed straight from this
-repo on `main` — there is no build step. `vercel.json` adds a permanent redirect
-from the legacy `/arpittypes.html` path to `/` and baseline security headers.
-
-Auto-deploy on push is **not** wired up yet: the Vercel GitHub app is not
-installed for this repo, so Vercel can't receive push events. To enable it,
-install the app on `arpitsinghgit/arpittypes` from the project's Git settings in
-the Vercel dashboard — from then on every push to `main` ships to production.
-
-Preview deployments are protected by Vercel Authentication, so only the
-production domain is publicly reachable.
+Auto-deploy on push is not enabled: the Vercel GitHub app is not installed for
+this repository, so deployments are triggered through the Vercel project. Install
+the app on `arpitsinghgit/arpittypes` from the project's Git settings to finish
+that wiring.
