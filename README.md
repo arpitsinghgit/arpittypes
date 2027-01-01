@@ -71,6 +71,20 @@ loads the files as-is.
 - Every listener is bound through a guard that survives a missing element, so
   one absent node costs one feature instead of the whole interface
 
+**The word field**
+The field is two boxes, and that is the whole point. `.words-box` is a fixed,
+invisible window: exactly three rows tall, `overflow: clip`, `flex: 0 0 auto` so
+a short browser window cannot squeeze it. `#words` sits inside it and is the only
+thing that ever gets a transform, so finished rows leave through the top of the
+window and the next row arrives at the bottom.
+
+Both jobs used to belong to one element — the transform was on the element that
+also clipped. A clip moves with a transform, so nothing scrolled: the block of
+three rows slid up over the timer and the options, the next line never arrived,
+and the caret drifted into the empty band below. Keep the box that clips and the
+box that moves separate, and measure the *window* (`clientHeight`) when working
+out how many rows are visible, never the text inside it.
+
 **Ghost race**
 Every personal best stores its per-second curve. On the same settings, a dashed
 line and a progress marker race your past self, with a live `+/-` character delta.
@@ -106,7 +120,7 @@ lib/picker.js         the dropdown we draw ourselves, since a native select
                       opens a white OS menu over the dark UI
 lib/share.js          result-card renderer
 sw.js                 offline cache
-tests/                143 tests (logic, audio shape, the dropdown, and full jsdom runs)
+tests/                145 tests (logic, audio shape, the dropdown, and full jsdom runs)
 scripts/make-assets.sh regenerates icons and the OG card
 ```
 
