@@ -13,7 +13,7 @@
  */
 (function () {
   var PROD = /arpittypes\.vercel\.app$/.test(location.hostname);
-  var BUILD = '2026-12-31T17:23Z';
+  var BUILD = '2026-12-31T18:10Z';
   var BUILD_KEY = 'at.build';
   var RELOAD_KEY = 'at.reloaded.' + BUILD;
 
@@ -398,6 +398,7 @@ code {
   gap: 1rem;
   margin: 1.9rem 0 1rem;
   min-height: 2rem;
+  flex: 0 0 auto;
   transition: opacity 0.3s ease;
 }
 
@@ -435,6 +436,7 @@ code {
 /* ---------------------------------------------------------------- race bar */
 .race {
   position: relative;
+  flex: 0 0 auto;
   height: 2px;
   background: var(--line);
   margin: 0 0 1.15rem;
@@ -465,6 +467,31 @@ code {
 /* ------------------------------------------------------------------- words */
 .typing-wrap { position: relative; }
 
+/*
+ * The window the words scroll inside — the invisible box.
+ *
+ * This element owns the three rows of height and does the clipping, and it
+ * never moves. Scrolling is a transform on #words *inside* it.
+ *
+ * It used to be one element doing both jobs: the transform was on #words,
+ * which was also the element that clipped. A transform on a clipping box moves
+ * the clip along with the text, so nothing ever scrolled — the whole block of
+ * three rows simply slid upwards, over the timer and the options above it, and
+ * left an empty band where the next line should have appeared. Keep the box
+ * that clips and the box that moves separate, and the words can never leave
+ * their window.
+ */
+.words-box {
+  position: relative;
+  /* never squeezed by a short window: the field is always exactly three rows */
+  flex: 0 0 auto;
+  height: 6.45em;       /* exactly three rows at the line-height below */
+  overflow: hidden;     /* fallback for browsers without overflow: clip */
+  overflow: clip;
+  font-size: clamp(1.35rem, 1rem + 1.35vw, 1.95rem);
+  line-height: 2.15;
+}
+
 #words {
   position: relative;
   display: flex;
@@ -472,13 +499,8 @@ code {
   align-content: flex-start;
   /* generous word spacing: the line should read like prose, not a grid */
   gap: 0 1.05em;
-  font-size: clamp(1.35rem, 1rem + 1.35vw, 1.95rem);
-  line-height: 2.15;
-  height: 6.45em;       /* exactly three rows — the active row sits in the middle */
-  overflow: hidden;     /* fallback for browsers without overflow: clip */
-  overflow: clip;
-  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), filter 0.2s ease;
   user-select: none;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), filter 0.2s ease;
   will-change: transform;
 }
 
@@ -1191,7 +1213,8 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
   .config { gap: 0.45rem 1rem; font-size: 0.8rem; }
   .opt { font-size: 0.8rem; }
   .opt-group { gap: 0.55rem; }
-  #words { font-size: 1.15rem; gap: 0 0.8em; }
+  .words-box { font-size: 1.15rem; }
+  #words { gap: 0 0.8em; }
   .picker-btn { min-width: 8.5rem; max-width: 58vw; padding: 0.38rem 0.5rem; }
   .picker-panel { max-width: 80vw; }
   .row-actions { gap: 0.45rem; }
@@ -1292,7 +1315,9 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
     </div>
 
     <div class="typing-wrap">
-      <div id="words"><div id="caret" class="idle"></div></div>
+      <div class="words-box" id="words-box">
+        <div id="words"><div id="caret" class="idle"></div></div>
+      </div>
       <div class="focus-overlay" id="focus-overlay">
         <span class="focus-hint">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -1385,7 +1410,7 @@ dialog::backdrop { background: rgba(4, 4, 10, 0.6); backdrop-filter: blur(3px); 
 
 <footer class="bar bottom">
   <div class="footer-left">
-    <span class="build" id="build">build 2026-12-31T17:23Z</span>
+    <span class="build" id="build">build 2026-12-31T18:10Z</span>
   </div>
   <div class="kbd-hints">
     <kbd>tab</kbd> restart · <kbd>ctrl</kbd>+<kbd>enter</kbd> next · <kbd>esc</kbd> close

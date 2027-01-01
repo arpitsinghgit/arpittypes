@@ -105,6 +105,8 @@ const state = {
 
 const el = {
   words: $('#words'),
+  // the fixed, clipping window the words scroll inside
+  wordsBox: $('#words-box'),
   caret: $('#caret'),
   capture: $('#capture'),
   hud: $('#hud'),
@@ -735,14 +737,24 @@ function updateCaret() {
    */
   const rowH = node.offsetHeight || state.lineHeight || 0;
   const rowTop = node.offsetTop || 0;
-  // Whatever the css decides, keep the active row in the middle of the box.
+  /*
+   * Measure the *window*, not the moving text.
+   *
+   * #words is the element that gets translated, so asking it how tall it is
+   * describes the whole paragraph, not the three rows you can see. The window
+   * is the separate .words-box, which never moves. (Without the box, fall back
+   * to three rows so an old cached index.html still scrolls correctly.)
+   */
+  const viewport = el.wordsBox?.clientHeight || 0;
   const rows = rowH
-    ? Math.max(1, Math.round((el.words.clientHeight || rowH * 3) / rowH))
+    ? Math.max(1, Math.round((viewport || rowH * 3) / rowH))
     : 3;
   const keepRow = Math.max(0, Math.floor((rows - 1) / 2));
   const shift = rowH ? Math.max(0, rowTop - keepRow * rowH) : 0;
   if (shift !== state.scrollY) {
     state.scrollY = shift;
+    // Only #words moves. .words-box stays put, so the words can never ride up
+    // over the timer and the options above them.
     el.words.style.transform = `translateY(${-shift}px)`;
   }
 }

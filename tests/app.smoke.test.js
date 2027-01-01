@@ -749,11 +749,20 @@ function fakeLayout(window) {
     return 0;
   });
 
-  const wordsBox = window.document.querySelector('#words');
+  const box = window.document.querySelector('#words-box');
+  const wordsEl = window.document.querySelector('#words');
+  /*
+   * The window is three rows tall; the paragraph inside it keeps growing. If
+   * the scroll maths ever reads the moving text instead of the fixed window it
+   * gets 30 rows back, computes a zero shift, and the field stops scrolling —
+   * which is exactly the bug this fake layout has to be able to catch.
+   */
   define.call(null, 'clientHeight', function clientHeight() {
-    return 3 * ROW_H;
+    if (this === box) return 3 * ROW_H;
+    if (this === wordsEl) return 30 * ROW_H;
+    return 0;
   });
-  return { wordsBox };
+  return { wordsBox: wordsEl, box };
 }
 
 /** Type one whole word, correctly, then the space that advances. */
@@ -829,6 +838,72 @@ test('the active row is scrolled by whole rows, so lines cannot overlap', async 
   assert.ok(Number.isFinite(rows), 'shift is a whole number of rows');
   assert.equal(shift % ROW_H, 0, `shift ${shift}px lands between rows`);
   assert.ok(rows >= 1, 'at least one row scrolled');
+});
+
+test('the words scroll inside a window that never moves', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  fakeLayout(window);
+
+  const win = doc.querySelector('#words-box');
+  const words = doc.querySelector('#words');
+
+  assert.ok(win, 'the word field is wrapped in a fixed window');
+  assert.equal(words.parentElement, win, 'the text that moves sits inside the window');
+
+  // The window is the thing that clips, and it is exactly three rows tall.
+  const css = ruleBody(html, '.words-box');
+  assert.match(css, /overflow:\s*(hidden|clip)/, 'the window clips whatever leaves it');
+  assert.match(css, /height:\s*6\.45em/, 'the window is exactly three rows tall');
+  assert.match(ruleBody(html, '#words'), /gap:/, 'the spacing still lives on the text');
+  assert.match(css, /flex:\s*0\s+0\s+auto/, 'a short window cannot squeeze the three rows');
+
+  for (let i = 0; i < PER_ROW * 3 + 3; i++) typeWord(window, i);
+
+  assert.match(
+    words.style.transform,
+    /translateY\(-\d+(\.\d+)?px\)/,
+    'the text inside has scrolled',
+  );
+  /*
+   * The regression: the transform used to be on the clipping element itself.
+   * Moving a clip along with its content scrolls nothing, and slides the whole
+   * block of rows up over the timer and the options. The window must stay put.
+   */
+  assert.equal(win.style.transform, '', 'the window itself never moves');
+  assert.equal(win.getAttribute('style'), null, 'and never gets an inline position at all');
+});
+
+test('each finished row brings the next row in', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  fakeLayout(window);
+
+  const words = doc.querySelector('#words');
+  const shift = () => {
+    const m = /translateY\((-?[\d.]+)px\)/.exec(words.style.transform || '');
+    const v = m ? parseFloat(m[1]) : 0;
+    return v === 0 ? 0 : -v;   // -0 !== 0 in deepEqual, and a fresh field is 0
+  };
+
+  assert.equal(shift(), 0, 'a fresh test is not scrolled');
+
+  // Row by row: the field must advance exactly one row at a time, forever.
+  const seen = [];
+  for (let row = 1; row <= 4; row++) {
+    for (let i = 0; i < PER_ROW; i++) {
+      assert.ok(typeWord(window, (row - 1) * PER_ROW + i), `word ${row * PER_ROW} arrived`);
+    }
+    seen.push(shift());
+  }
+
+  assert.deepEqual(seen, [0, ROW_H, ROW_H * 2, ROW_H * 3], 'the field advanced one row per row');
+
+  // ...and the queue behind the window kept growing, so no row is ever empty.
+  assert.ok(
+    doc.querySelectorAll('.word').length > PER_ROW * 4,
+    'the queue grew past the words typed',
+  );
 });
 
 test('the ghost bar never changes layout mid-run', async () => {
@@ -917,6 +992,11 @@ test('no breakpoint changes how many rows the word field shows', async () => {
       false,
       'a media query overrides the height of #words',
     );
+    assert.equal(
+      /\.words-box\s*\{[^}]*height/.test(block),
+      false,
+      'a media query overrides the height of the word window',
+    );
   }
 });
 
@@ -967,11 +1047,14 @@ function ruleBody(source, selector) {
 }
 
 test('the word field is spaced out and still exactly three rows', () => {
-  const body = ruleBody(html, '#words');
+  // The height and the clipping belong to the fixed window; the gap, and the
+  // text that moves, belong to #words.
+  const body = ruleBody(html, '.words-box');
+  const inner = ruleBody(html, '#words');
 
   const lineHeight = parseFloat(/line-height:\s*([\d.]+)/.exec(body)?.[1] ?? '0');
   const height = parseFloat(/height:\s*([\d.]+)em/.exec(body)?.[1] ?? '0');
-  const gap = parseFloat(/gap:\s*0\s*([\d.]+)em/.exec(body)?.[1] ?? '0');
+  const gap = parseFloat(/gap:\s*0\s*([\d.]+)em/.exec(inner)?.[1] ?? '0');
 
   assert.ok(lineHeight >= 2, `line-height ${lineHeight} is roomy`);
   assert.ok(gap >= 0.9, `word gap ${gap}em is roomy`);
@@ -1280,7 +1363,7 @@ test('the typing field is wide, not a narrow box', () => {
   const max = Number.parseFloat(/--max:\s*(\d+)px/.exec(html)?.[1] ?? '0');
   assert.ok(max >= 1000, `the stage is ${max}px wide`);
 
-  const body = ruleBody(html, '#words');
+  const body = ruleBody(html, '.words-box');
   const size = /font-size:\s*clamp\(([^)]+)\)/.exec(body)?.[1] ?? '';
   const top = Number.parseFloat(size.split(',').at(-1) ?? '0');
   assert.ok(top >= 1.9, `the words are set at up to ${top}rem`);
